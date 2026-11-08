@@ -25,3 +25,4 @@ export const syncLuoguApi = (username: string, client_id?: string) =>
 
 // 4. 同步 NowCoder
 export const syncNowCoderApi = (userId: string) => http.get(`/submissions/nowcoder/${userId}`)
+export const syncCWNUOJApi = () => http.post('/submissions/cwnuoj')

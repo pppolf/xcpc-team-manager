@@ -2,10 +2,8 @@
   <div class="stats-container" v-loading="loading">
     <div class="header-actions">
       <div class="header-main">
-        <div class="page-title">CP Traker —— 算法竞赛解题数据统计</div>
-        <div v-if="viewingUserLabel" class="viewer-subtitle">
-          当前查看：{{ viewingUserLabel }}
-        </div>
+        <div class="page-title">CP Tracker —— 算法竞赛解题数据统计</div>
+        <div v-if="viewingUserLabel" class="viewer-subtitle">当前查看：{{ viewingUserLabel }}</div>
       </div>
       <div class="header-tools">
         <el-select
@@ -182,12 +180,9 @@
             </template>
             <div class="p-2">
               <el-checkbox-group v-model="queryParams.sources" class="flex flex-col gap-1">
-                <el-checkbox
-                  v-for="p in ['CodeForces', 'AtCoder', 'Luogu', 'NowCoder']"
-                  :key="p"
-                  :label="p"
-                  size="small"
-                />
+                <el-checkbox v-for="p in platforms" :key="p.key" :label="p.key" size="small">{{
+                  p.name
+                }}</el-checkbox>
               </el-checkbox-group>
             </div>
           </el-popover>
@@ -297,7 +292,7 @@
               round
               class="font-medium"
             >
-              {{ row.platform }}
+              {{ platformLabel(row.platform) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -309,7 +304,7 @@
               target="_blank"
               class="problem-link text-gray-700 hover:text-primary font-mono font-bold"
             >
-              {{ (row.problemId || row.remoteId).toUpperCase() }}
+              {{ (row.displayProblemId || row.problemId || row.remoteId).toUpperCase() }}
             </a>
           </template>
         </el-table-column>
@@ -489,6 +484,7 @@ import {
   syncCodeForcesApi,
   syncLuoguApi,
   syncNowCoderApi,
+  syncCWNUOJApi,
   type OJInfo,
 } from '@/api/submission'
 import {
@@ -594,6 +590,8 @@ const getPlatformTagType = (
       return 'danger' // Red
     case 'NowCoder':
       return 'warning' // Orange
+    case 'CWNUOJ':
+      return 'success'
     default:
       return 'info' // Gray
   }
@@ -607,7 +605,7 @@ const statsCards = ref([
   { label: '近一年', value: 0, icon: markRaw(Aim), colorClass: 'bg-purple' },
 ])
 
-const userOjInfo = ref<OJInfo>({ cf: '', at: '', lg: '', nc: '' })
+const userOjInfo = ref<OJInfo>({ cf: '', at: '', lg: '', nc: '', cwnuoj: '' })
 const syncDialogVisible = ref(false)
 const syncing = ref(false)
 const luoguCookie = ref('')
@@ -622,7 +620,10 @@ const platforms = [
   { key: 'AtCoder', name: 'AtCoder', prop: 'at' },
   { key: 'Luogu', name: '洛谷', prop: 'lg' },
   { key: 'NowCoder', name: '牛客', prop: 'nc' },
+  { key: 'CWNUOJ', name: '学校 OJ', prop: 'cwnuoj' },
 ]
+const platformLabel = (key: string) =>
+  platforms.find((platform) => platform.key === key)?.name || key
 
 const selectedPlatforms = ref<string[]>([])
 const checkAll = ref(false)
@@ -711,7 +712,7 @@ const changePeriod = (p: string) => {
 
 // 🟢 核心：渲染图表
 const renderCharts = (data: StatsData) => {
-  console.log(data);
+  console.log(data)
   // 1. Bar Chart (Solve Count)
   if (chartsInstance.bar) chartsInstance.bar.dispose()
   chartsInstance.bar = echarts.init(barChartRef.value, null, { renderer: 'svg' })
@@ -1160,6 +1161,7 @@ const handleSync = async () => {
     )
   if (targets.includes('NowCoder'))
     tasks.push(syncNowCoderApi(userOjInfo.value.nc as string).then(() => 'NowCoder: 成功'))
+  if (targets.includes('CWNUOJ')) tasks.push(syncCWNUOJApi().then(() => '学校 OJ: 已启动'))
 
   try {
     await Promise.all(tasks)

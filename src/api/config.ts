@@ -25,7 +25,7 @@ export const resetUserPasswordApi = (data: { userId: string; newPassword: string
 }
 
 export const getAtCoderCookie = () => {
-  return http.get<string>('/config/atcoder_cookie')
+  return http.get<{ configured: boolean }>('/config/atcoder_cookie')
 }
 
 export const setAtCoderCookie = (cookieValue: string) => {
@@ -33,3 +33,11 @@ export const setAtCoderCookie = (cookieValue: string) => {
     cookieValue,
   })
 }
+export interface IntegrationKeysStatus {
+  associationConfigured: boolean
+  vpHistoryConfigured: boolean
+}
+export const getIntegrationKeysApi = () =>
+  http.get<IntegrationKeysStatus>('/config/integration-keys')
+export const setIntegrationKeyApi = (service: 'association' | 'vp-history', apiKey: string) =>
+  http.post('/config/integration-keys', { service, apiKey })

@@ -1,6 +1,9 @@
 <template>
   <div class="settings-container">
     <el-tabs v-model="activeTab" type="border-card" class="settings-tabs">
+      <el-tab-pane label="学期管理" name="terms" v-if="userStore.isAdmin">
+        <TermManagement />
+      </el-tab-pane>
       <el-tab-pane label="全局系统配置" name="system" v-if="userStore.isAdmin">
         <el-card shadow="hover" class="setting-card">
           <template #header>
@@ -91,87 +94,9 @@
             </el-col>
           </el-row>
         </el-card>
-
-        <el-card shadow="hover" class="setting-card">
-          <template #header>
-            <div class="card-header">
-              <div class="header-left">
-                <el-icon class="header-icon"><Trophy /></el-icon>
-                <span>手动赛事管理</span>
-              </div>
-              <div class="header-actions">
-                <el-button
-                  type="primary"
-                  plain
-                  :icon="Refresh"
-                  :loading="refreshing"
-                  @click="handleRefreshCrawler"
-                >
-                  更新爬虫
-                </el-button>
-                <el-button type="success" :icon="Plus" @click="dialogVisible = true"
-                  >添加赛事</el-button
-                >
-              </div>
-            </div>
-          </template>
-
-          <el-alert
-            title="规则说明：cf/at/nc 比赛会自动抓取。在此处添加的「未开始」且「时间最近」的线下比赛，将自动成为首页顶部的倒计时目标。"
-            type="info"
-            show-icon
-            class="mb-4"
-            :closable="false"
-          />
-
-          <el-table :data="manualList" style="width: 100%" border stripe size="small">
-            <el-table-column prop="name" label="赛事名称" min-width="180">
-              <template #default="{ row }">
-                <span class="font-bold">{{ row.name }}</span>
-                <el-tag v-if="isTarget(row)" type="danger" size="small" class="ml-2" effect="dark"
-                  >当前目标</el-tag
-                >
-              </template>
-            </el-table-column>
-
-            <el-table-column prop="platform" label="平台" width="100">
-              <template #default="{ row }">
-                <el-tag size="small">{{ row.platform }}</el-tag>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="开始时间" width="160">
-              <template #default="{ row }">
-                {{ formatDate(row.startTime) }}
-              </template>
-            </el-table-column>
-
-            <el-table-column label="链接" show-overflow-tooltip>
-              <template #default="{ row }">
-                <a
-                  v-if="row.link"
-                  :href="row.link"
-                  target="_blank"
-                  class="text-blue-500 hover:underline"
-                  >{{ row.link }}</a
-                >
-                <span v-else class="text-gray-400">-</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="操作" width="80" align="center">
-              <template #default="{ row }">
-                <el-button
-                  type="danger"
-                  link
-                  :icon="Delete"
-                  @click="handleDelete(row._id)"
-                ></el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-
+      </el-tab-pane>
+      <el-tab-pane label="数据接入与密钥" name="integrations" v-if="userStore.isAdmin">
+        <IntegrationKeys />
         <el-card shadow="hover" class="setting-card">
           <template #header>
             <div class="card-header">
@@ -287,7 +212,23 @@
         </el-card>
       </el-tab-pane>
 
-      <el-tab-pane label="个人安全设置" name="personal">
+      <el-tab-pane label="系统信息与安全" name="personal">
+        <el-card shadow="never" class="mb-4">
+          <el-descriptions title="系统账号信息" :column="1" border>
+            <el-descriptions-item label="本系统用户 ID">{{
+              userStore.userInfo?._id || '—'
+            }}</el-descriptions-item>
+            <el-descriptions-item label="协会官网账号">{{
+              verifiedWebsiteIdentity?.account || '尚未绑定，请使用官网账号重新登录'
+            }}</el-descriptions-item>
+            <el-descriptions-item label="协会官网用户 ID（外榜匹配）">{{
+              verifiedWebsiteIdentity?.userId || '未绑定'
+            }}</el-descriptions-item>
+            <el-descriptions-item label="学校 OJ 用户 ID（OJ 训练和补题）">{{
+              userStore.userInfo?.ojInfo.cwnuoj || '未绑定'
+            }}</el-descriptions-item>
+          </el-descriptions>
+        </el-card>
         <div class="password-wrapper">
           <el-card shadow="hover" class="password-card">
             <div class="pwd-header">
@@ -298,7 +239,18 @@
               <p class="subtitle">为了您的账户安全，建议定期更换密码</p>
             </div>
 
+            <div v-if="userStore.userInfo?.username !== 'admin'" class="pwd-form">
+              <p>当前使用协会官网账号登录，请前往官网修改或找回密码。</p>
+              <el-link
+                href="https://www.cwnupaa.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                type="primary"
+                >前往协会官网</el-link
+              >
+            </div>
             <el-form
+              v-else
               ref="pwdFormRef"
               :model="pwdForm"
               :rules="pwdRules"
@@ -355,38 +307,6 @@
         </div>
       </el-tab-pane>
     </el-tabs>
-
-    <el-dialog v-model="dialogVisible" title="添加手动赛事" width="500px">
-      <el-form :model="addForm" label-width="80px">
-        <el-form-item label="名称">
-          <el-input v-model="addForm.name" placeholder="如: 第 50 届 ICPC 昆明站" />
-        </el-form-item>
-        <el-form-item label="平台">
-          <el-select v-model="addForm.platform" style="width: 100%">
-            <el-option label="XCPC" value="XCPC" />
-            <el-option label="ICPC" value="ICPC" />
-            <el-option label="CCPC" value="CCPC" />
-            <el-option label="校内 (School)" value="School" />
-            <el-option label="其他 (Other)" value="Other" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="时间">
-          <el-date-picker
-            v-model="addForm.startTime"
-            type="datetime"
-            style="width: 100%"
-            placeholder="选择比赛开始时间"
-          />
-        </el-form-item>
-        <el-form-item label="链接">
-          <el-input v-model="addForm.link" placeholder="比赛主页链接 (选填)" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleAdd" :loading="adding">提交</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -405,8 +325,6 @@ import {
   Key,
   Unlock,
   Check,
-  Plus,
-  Delete,
   Trophy,
 } from '@element-plus/icons-vue'
 import {
@@ -419,22 +337,18 @@ import {
   setAtCoderCookie,
 } from '@/api/config'
 import { refreshAllMembersApi } from '@/api/index'
-import http from '@/utils/http' // 🟢 新增
-import { formatDate } from '@/utils/helps' // 🟢 新增
-import dayjs from 'dayjs' // 🟢 新增
+import TermManagement from './components/TermManagement.vue'
+import IntegrationKeys from './components/IntegrationKeys.vue'
 
 // AtCoder 配置
 const loading = ref(false)
 const hasCookie = ref(false) // 从后端获取状态
 const form = reactive({
-  cookieValue: 'REVEL_SESSION=',
+  cookieValue: '',
 })
 const fetchCookie = async () => {
-  const cookie = await getAtCoderCookie()
-  if (cookie) {
-    hasCookie.value = true
-    form.cookieValue = cookie
-  }
+  const result = await getAtCoderCookie()
+  hasCookie.value = result.configured
 }
 const saveCookie = async () => {
   if (!form.cookieValue) {
@@ -452,6 +366,7 @@ const saveCookie = async () => {
   try {
     await setAtCoderCookie(form.cookieValue)
     ElMessage.success('Cookie 保存成功')
+    form.cookieValue = ''
     hasCookie.value = true
     loading.value = false
   } catch (error: any) {
@@ -461,24 +376,12 @@ const saveCookie = async () => {
 }
 
 const userStore = useUserStore()
-const activeTab = ref(userStore.isAdmin ? 'system' : 'personal')
-// 🟢 新增：刷新爬虫逻辑
-const refreshing = ref(false)
-
-const handleRefreshCrawler = async () => {
-  refreshing.value = true
-  try {
-    // 调用刚才写的后端接口
-    const res: any = await http.post('/upcoming/refresh')
-    ElMessage.success(res.message || `更新成功，抓取到 ${res.count} 场比赛`)
-    fetchManualList()
-  } catch (e: any) {
-    console.log(e)
-  } finally {
-    refreshing.value = false
-  }
-}
-
+const verifiedWebsiteIdentity = computed(() =>
+  userStore.userInfo?.associationIdentity?.studentId === userStore.userInfo?.studentId
+    ? userStore.userInfo?.associationIdentity
+    : undefined,
+)
+const activeTab = ref(userStore.isAdmin ? 'terms' : 'personal')
 // --- 赛季管理逻辑 ---
 const currentSeason = ref('Loading...')
 const seasonLoading = ref(false)
@@ -572,51 +475,6 @@ const handleRecalculate = async () => {
   }
 }
 
-// =======================
-// 🟢 3. 手动赛事管理 (新增)
-// =======================
-const manualList = ref<any[]>([])
-const dialogVisible = ref(false)
-const adding = ref(false)
-const addForm = ref({ name: '', platform: 'ICPC', startTime: '', link: '' })
-
-const fetchManualList = async () => {
-  const res: any = await http.get('/upcoming')
-  if (res) {
-    manualList.value = res
-  }
-}
-
-// 判断哪一行是当前的首页目标
-const isTarget = (row: any) => {
-  const now = dayjs()
-  const futureContests = manualList.value
-    .filter((c) => dayjs(c.startTime).isAfter(now))
-    .sort((a, b) => dayjs(a.startTime).valueOf() - dayjs(b.startTime).valueOf())
-  return futureContests.length > 0 && futureContests[0]._id === row._id
-}
-
-const handleAdd = async () => {
-  if (!addForm.value.name || !addForm.value.startTime) return ElMessage.warning('请补全名称和时间')
-  adding.value = true
-  try {
-    await http.post('/upcoming', addForm.value)
-    ElMessage.success('添加成功')
-    dialogVisible.value = false
-    fetchManualList()
-    addForm.value = { name: '', platform: 'XCPC', startTime: '', link: '' }
-  } finally {
-    adding.value = false
-  }
-}
-
-const handleDelete = async (id: string) => {
-  await ElMessageBox.confirm('确定删除该赛事吗？', '提示', { type: 'warning' })
-  await http.delete(`/upcoming/${id}`)
-  ElMessage.success('删除成功')
-  fetchManualList()
-}
-
 // --- 修改密码逻辑 ---
 const pwdFormRef = ref<FormInstance>()
 const pwdForm = reactive({
@@ -656,7 +514,7 @@ const submitPasswordChange = async () => {
         })
         ElMessage.success('密码修改成功，请重新登录')
         userStore.logout()
-        location.reload()
+        location.replace('/login')
       } catch (e) {
         console.log(e)
       }
@@ -667,7 +525,6 @@ const submitPasswordChange = async () => {
 onMounted(() => {
   if (userStore.isAdmin) {
     fetchSeason()
-    fetchManualList()
     fetchCookie()
   }
 })

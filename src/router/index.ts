@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useUserStore } from '@/stores/user'
+import { sessionVersion, syncSessionFromStorage } from '@/utils/session'
 import NProgress from 'nprogress' // 可选：进度条
 import 'nprogress/nprogress.css'
 
@@ -91,126 +92,28 @@ const router = createRouter({
           ],
           meta: { title: '训练管理' },
         },
-        // 4. 比赛管理
         {
-          path: 'contest',
-          name: 'Contest',
-          redirect: '/admin/contest/apply',
-          children: [
-            {
-              path: 'apply',
-              name: 'ContestApply',
-              component: () => import('@/views/contest/TicketApply.vue'),
-              meta: { title: '奖项认定申请' },
-            },
-            {
-              path: 'manage',
-              name: 'ContestManage',
-              component: () => import('@/views/contest/TicketManage.vue'),
-              meta: { title: '工单管理' },
-            },
-            {
-              path: 'import',
-              name: 'ContestImport',
-              component: () => import('@/views/contest/ContestImport.vue'),
-              meta: { title: '批量导入' },
-            },
-          ],
+          path: 'my-scores',
+          name: 'MyScores',
+          component: () => import('@/views/scores/ScoresView.vue'),
+          meta: { title: '我的成绩', scoreMemberOnly: true },
         },
-        // 5. 公告管理
         {
-          path: 'notice',
-          name: 'Notice',
-          redirect: '/admin/notice/list',
-          children: [
-            {
-              path: 'list',
-              name: 'NoticeList',
-              component: () => import('@/views/notice/NoticeList.vue'),
-              meta: { title: '公告列表' },
-            },
-            {
-              path: ':nid',
-              name: 'NoticeDetail',
-              component: () => import('@/views/notice/NoticeDetail.vue'),
-              meta: { title: '公告详情', hidden: true, activeMenu: '/admin/notice/list' },
-            },
-            {
-              path: 'manage',
-              name: 'NoticeManage',
-              component: () => import('@/views/notice/NoticeManage.vue'),
-              meta: { title: '公告管理列表' },
-            },
-            {
-              path: 'create',
-              name: 'NoticeCreate',
-              component: () => import('@/views/notice/NoticeEditor.vue'),
-              meta: {
-                title: '发布公告',
-                hidden: true,
-                activeMenu: '/admin/notice/manage',
-              },
-            },
-            {
-              path: 'edit/:id',
-              name: 'NoticeEdit',
-              component: () => import('@/views/notice/NoticeEditor.vue'),
-              meta: {
-                title: '编辑公告',
-                hidden: true,
-                activeMenu: '/admin/notice/manage',
-              },
-            },
-          ],
-          meta: { title: '公告管理' },
+          path: 'score-management',
+          name: 'ScoreManagement',
+          component: () => import('@/views/scores/ScoresView.vue'),
+          props: { manage: true },
+          meta: { title: '成绩管理', scoreAdminOnly: true },
         },
-        // 6. 喜报管理
         {
-          path: 'honor',
-          name: 'Honor',
-          redirect: '/admin/honor/list',
-          children: [
-            {
-              path: 'list',
-              name: 'HonorList',
-              component: () => import('@/views/honor/HonorList.vue'),
-              meta: { title: '喜报列表' },
-            },
-            {
-              path: ':hid',
-              name: 'HonorDetail',
-              component: () => import('@/views/honor/HonorDetail.vue'),
-              meta: { title: '喜报详情', hidden: true, activeMenu: '/admin/honor/list' },
-            },
-            {
-              path: 'manage',
-              name: 'HonorManage',
-              component: () => import('@/views/honor/HonorManage.vue'),
-              meta: { title: '喜报管理列表' },
-            },
-            {
-              path: 'create',
-              name: 'HonorCreate',
-              component: () => import('@/views/honor/HonorEditor.vue'),
-              meta: {
-                title: '发布喜报',
-                hidden: true,
-                activeMenu: '/admin/honor/manage',
-              },
-            },
-            {
-              path: 'edit/:id',
-              name: 'HonorEdit',
-              component: () => import('@/views/honor/HonorEditor.vue'),
-              meta: {
-                title: '编辑喜报',
-                hidden: true,
-                activeMenu: '/admin/honor/manage',
-              },
-            },
-          ],
-          meta: { title: '喜报管理' },
+          path: 'awards',
+          name: 'AssociationAwards',
+          component: () => import('@/views/member/components/UserContestHistory.vue'),
+          meta: { title: '官网认证荣誉' },
         },
+        { path: 'contest/:pathMatch(.*)*', redirect: '/admin/awards' },
+        { path: 'notice/:pathMatch(.*)*', redirect: '/admin/overview' },
+        { path: 'honor/:pathMatch(.*)*', redirect: '/admin/overview' },
         // 7. 排行榜
         {
           path: 'rank',
@@ -241,50 +144,33 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach(async (to, from, next) => {
+router.beforeEach(async (to) => {
   NProgress.start()
-
+  syncSessionFromStorage()
   const userStore = useUserStore()
-  const token = userStore.token // Pinia 已经自动从 localStorage 读了
-
-  // 1. 如果去的是登录页
-  if (to.path === '/login') {
-    if (token) {
-      next('/admin/overview') // 已登录就别去登录页了
-    } else {
-      next()
-    }
-    return
-  }
-
-  // 2. 如果去的是受保护页面 (假设除了 login 都是受保护的)
-  if (!token) {
-    next('/login')
-    return
-  }
-
-  // 3. [核心修复逻辑] 有 Token，但内存里没有用户信息 (说明是刚刷新)
-  if (token && !userStore.userInfo) {
+  if (!userStore.token) return to.path === '/login' ? true : { path: '/login', replace: true }
+  const currentVersion = sessionVersion.value
+  if (!userStore.userInfo) {
     try {
-      // 阻塞路由，先去后端拉取用户信息
       await userStore.fetchUserInfo()
-      // 拉取成功，放行
-      // 注意：这里用 { ...to } 重新导航一次，确保动态路由加载完成(如果有)
-      next({ ...to, replace: true })
-    } catch (error) {
-      // Token 可能过期了，后端返回 401
-      console.error('Token无效或过期', error)
-      userStore.logout()
-      next('/login')
+    } catch {
+      // A previous account's failed request must not log out a newer session.
+      if (sessionVersion.value !== currentVersion && userStore.token) return false
+      return { path: '/login', replace: true }
     }
-  } else {
-    // 数据齐全，直接放行
-    next()
   }
+  if (sessionVersion.value !== currentVersion) return false
+  if (!userStore.token || !userStore.userInfo) return { path: '/login', replace: true }
+  if (
+    (to.meta.scoreAdminOnly && (!userStore.isAdmin || userStore.userInfo.status !== 'Active')) ||
+    (to.meta.scoreMemberOnly && userStore.userInfo.role === 'Teacher')
+  ) return { path: '/admin/overview', replace: true }
+  return to.path === '/login' ? { path: '/admin/overview', replace: true } : true
 })
 
 router.afterEach(() => {
   NProgress.done()
 })
+router.onError(() => NProgress.done())
 
 export default router

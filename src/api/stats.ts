@@ -7,6 +7,7 @@ export interface MonthlyStat {
 }
 
 export interface StatsData {
+  schoolOjTracker?: { accountId: string; lastSyncedAt: string; solvedCount: number } | null
   total: number
   last7Days: number
   last30Days: number
@@ -27,6 +28,7 @@ export interface SubmissionParams {
 }
 
 export interface SubmissionItem {
+  displayProblemId?: string
   platform: string
   problemId: string
   remoteId: string

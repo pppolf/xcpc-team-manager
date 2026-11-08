@@ -3,8 +3,24 @@ import axios, {
   type AxiosInstance,
   type AxiosResponse,
   type InternalAxiosRequestConfig,
+  CanceledError,
 } from 'axios'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { sessionToken, sessionVersion, syncSessionFromStorage, returnToLogin } from './session'
+
+interface SessionRequestConfig extends InternalAxiosRequestConfig {
+  sessionVersion?: number
+  sessionToken?: string
+}
+const isLoginRequest = (url?: string) =>
+  ['/users/login', '/users/system-login', '/users/send-code'].includes(url || '')
+const staleRequest = (config?: SessionRequestConfig) => {
+  syncSessionFromStorage()
+  return (
+    config?.sessionVersion !== undefined &&
+    (config.sessionVersion !== sessionVersion.value || config.sessionToken !== sessionToken.value)
+  )
+}
 
 // 1. 创建 axios 实例
 const service: AxiosInstance = axios.create({
@@ -17,9 +33,13 @@ const service: AxiosInstance = axios.create({
 service.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     // 从 localStorage 或 Pinia 获取 Token
-    const token = localStorage.getItem('token')
+    syncSessionFromStorage()
+    const token = sessionToken.value
+    const request = config as SessionRequestConfig
+    request.sessionVersion = sessionVersion.value
+    request.sessionToken = token
 
-    if (token && config.headers) {
+    if (token && config.headers && !isLoginRequest(config.url)) {
       // 按照 JWT 标准，添加 Bearer 头
       config.headers.Authorization = `Bearer ${token}`
     }
@@ -33,6 +53,8 @@ service.interceptors.request.use(
 // 3. 响应拦截器 (Response Interceptor)
 service.interceptors.response.use(
   (response: AxiosResponse) => {
+    if (staleRequest(response.config as SessionRequestConfig))
+      return Promise.reject(new CanceledError('登录状态已改变，忽略旧请求'))
     // 这里的 response.data 就是后端返回的 JSON: { success, code, message, data }
     const res = response.data
 
@@ -46,27 +68,20 @@ service.interceptors.response.use(
     }
   },
   (error) => {
+    if (staleRequest(error.config as SessionRequestConfig))
+      return Promise.reject(new CanceledError('登录状态已改变，忽略旧请求'))
     // HTTP 状态码错误处理 (4xx, 5xx)
     const { response } = error
+    if (isLoginRequest(error.config?.url)) {
+      return Promise.reject(new Error(response?.data?.message || '登录服务暂时不可用，请稍后重试'))
+    }
     if (response) {
       switch (response.status) {
         case 401:
-          // Token 过期或未登录
-          ElMessageBox.confirm('登录状态已过期，您可以继续留在该页面，或者重新登录', '系统提示', {
-            confirmButtonText: '重新登录',
-            cancelButtonText: '取消',
-            type: 'warning',
-          })
-            .then(() => {
-              localStorage.removeItem('token') // 清除 token
-              window.location.href = '/login'
-            })
-            .catch(() => {
-              console.log('用户取消了重新登录')
-            })
+          returnToLogin()
           break
         case 403:
-          ElMessage.error('拒绝访问')
+          ElMessage.error(response.data.message || '拒绝访问')
           break
         case 404:
           ElMessage.error('请求资源未找到')
@@ -94,8 +109,8 @@ const http = {
     return service.post(url, data, timeout)
   },
 
-  put<T>(url: string, data?: object): Promise<T> {
-    return service.put(url, data)
+  put<T>(url: string, data?: object, config?: object): Promise<T> {
+    return service.put(url, data, config)
   },
 
   delete<T>(url: string, params?: object): Promise<T> {

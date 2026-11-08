@@ -51,11 +51,18 @@ export interface User {
   role: Role // 必填
   status: Status // 必填
   trainingTeam?: TrainingTeam
+  associationIdentity?: {
+    userId: string
+    account: string
+    studentId: string
+    verifiedAt: string
+  }
 
   // 以下新增时不需要填，有默认值
   avatar: string
   ojInfo: OjInfo
   problemNumber: number
+  schoolOjTracker?: { accountId: string; lastSyncedAt: string; solvedCount: number }
   rating: number
   ratingInfo?: ratingInfo
   lastMonthSolved?: number
@@ -65,6 +72,7 @@ export interface User {
 
 // 定义查询参数接口
 export interface UserParams {
+  account?: string
   page?: number
   pageSize?: number
   realName?: string
