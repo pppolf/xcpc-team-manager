@@ -31,7 +31,7 @@
 
         <el-menu-item index="/admin/stats">
           <el-icon><TrophyBase /></el-icon>
-          <span>CP Traker</span>
+          <span>CP Tracker</span>
         </el-menu-item>
 
         <el-sub-menu index="/admin/member">

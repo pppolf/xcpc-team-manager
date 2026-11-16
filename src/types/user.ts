@@ -62,7 +62,6 @@ export interface User {
   avatar: string
   ojInfo: OjInfo
   problemNumber: number
-  schoolOjTracker?: { accountId: string; lastSyncedAt: string; solvedCount: number }
   rating: number
   ratingInfo?: ratingInfo
   lastMonthSolved?: number

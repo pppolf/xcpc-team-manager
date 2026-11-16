@@ -96,25 +96,33 @@
         </div>
       </template>
       <p class="explanation">
-        指定平台首次有效通过按学期统计，满 {{ practiceTarget }} 题得 {{ weights.practice }} 分。
+        按协会官网 CP Tracker 记录统计指定平台在本学期首次有效通过的题数，满
+        {{ practiceTarget }} 题得 {{ weights.practice }} 分。
       </p>
+      <el-alert
+        v-if="practiceSourceLabel(detail.practice.sourceStatus)"
+        :title="practiceSourceLabel(detail.practice.sourceStatus)"
+        type="info"
+        :closable="false"
+        class="practice-source-alert"
+      />
       <el-descriptions :column="2" border>
         <el-descriptions-item
           v-for="entry in detail.practice.byPlatform"
           :key="entry.platform"
           :label="platformLabels[entry.platform] || entry.platform"
         >
-          {{ entry.count }} 题
+          {{ displayPracticeCount(entry.count) }}
         </el-descriptions-item>
-        <el-descriptions-item label="系统同步"
-          >{{ detail.practice.syncedCount }} 题</el-descriptions-item
-        >
-        <el-descriptions-item label="最终计入"
-          >{{ detail.practice.effectiveCount }} 题</el-descriptions-item
-        >
-        <el-descriptions-item label="折合得分"
-          >{{ displayPoints(detail.practice.points) }} 分</el-descriptions-item
-        >
+        <el-descriptions-item label="官网统计">{{
+          displayPracticeCount(detail.practice.syncedCount)
+        }}</el-descriptions-item>
+        <el-descriptions-item label="最终计入">{{
+          displayPracticeCount(detail.practice.effectiveCount)
+        }}</el-descriptions-item>
+        <el-descriptions-item label="折合得分">{{
+          detail.practice.points === null ? '—' : `${displayPoints(detail.practice.points)} 分`
+        }}</el-descriptions-item>
       </el-descriptions>
       <p v-if="detail.practice.review" class="muted review-note">
         {{
@@ -187,7 +195,9 @@
 import { computed } from 'vue'
 import {
   displayPoints,
+  displayPracticeCount,
   displayTeam,
+  practiceSourceLabel,
   type ReviewInput,
   type ScoreDetailData,
   type TrainingScore,
@@ -323,6 +333,9 @@ const editAssessment = () => {
 }
 .review-note {
   margin: 12px 0 0;
+}
+.practice-source-alert {
+  margin-bottom: 12px;
 }
 .event-link {
   color: var(--el-color-primary);

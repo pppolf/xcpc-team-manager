@@ -42,11 +42,11 @@ import { ElMessage } from 'element-plus'
 import {
   getIntegrationKeysApi,
   setIntegrationKeyApi,
+  type IntegrationKeyService,
   type IntegrationKeysStatus,
 } from '@/api/config'
-type Service = 'association' | 'vp-history'
 const services: {
-  key: Service
+  key: IntegrationKeyService
   flag: keyof IntegrationKeysStatus
   title: string
   description: string
@@ -60,6 +60,14 @@ const services: {
     placeholder: '输入协会官网分配的 appKey',
   },
   {
+    key: 'cp-tracker',
+    flag: 'cpTrackerConfigured',
+    title: '协会官网 CP Tracker API Key',
+    description:
+      '用于读取绑定账号的 CP Tracker 解题记录和学期刷题统计。请在协会官网创建已启用“CP Tracker数据获取”权限的应用密钥。',
+    placeholder: '输入协会官网 CP Tracker API Key',
+  },
+  {
     key: 'vp-history',
     flag: 'vpHistoryConfigured',
     title: 'VP System 历史数据只读 API Key',
@@ -70,12 +78,17 @@ const services: {
 ]
 const status = ref<IntegrationKeysStatus>({
   associationConfigured: false,
+  cpTrackerConfigured: false,
   vpHistoryConfigured: false,
 })
-const values = reactive<Record<Service, string>>({ association: '', 'vp-history': '' })
+const values = reactive<Record<IntegrationKeyService, string>>({
+  association: '',
+  'cp-tracker': '',
+  'vp-history': '',
+})
 const loading = ref(false)
 const error = ref('')
-const saving = ref<Service | ''>('')
+const saving = ref<IntegrationKeyService | ''>('')
 const loadStatus = async () => {
   loading.value = true
   error.value = ''
@@ -87,7 +100,7 @@ const loadStatus = async () => {
     loading.value = false
   }
 }
-const save = async (service: Service) => {
+const save = async (service: IntegrationKeyService) => {
   const key = values[service].trim()
   if (key.length < 20 || key.length > 512 || /\s/.test(key))
     return ElMessage.warning('请输入有效的服务密钥')

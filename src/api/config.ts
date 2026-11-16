@@ -24,20 +24,14 @@ export const resetUserPasswordApi = (data: { userId: string; newPassword: string
   return http.post('/users/reset-password', data)
 }
 
-export const getAtCoderCookie = () => {
-  return http.get<{ configured: boolean }>('/config/atcoder_cookie')
-}
+export type IntegrationKeyService = 'association' | 'cp-tracker' | 'vp-history'
 
-export const setAtCoderCookie = (cookieValue: string) => {
-  return http.post('/config/atcoder_cookie', {
-    cookieValue,
-  })
-}
 export interface IntegrationKeysStatus {
   associationConfigured: boolean
+  cpTrackerConfigured: boolean
   vpHistoryConfigured: boolean
 }
 export const getIntegrationKeysApi = () =>
   http.get<IntegrationKeysStatus>('/config/integration-keys')
-export const setIntegrationKeyApi = (service: 'association' | 'vp-history', apiKey: string) =>
+export const setIntegrationKeyApi = (service: IntegrationKeyService, apiKey: string) =>
   http.post('/config/integration-keys', { service, apiKey })

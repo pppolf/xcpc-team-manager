@@ -103,7 +103,12 @@
               <el-table-column :label="`刷题 / ${weights.practice}`" min-width="106" align="right">
                 <template #default="{ row }">
                   {{ displayPoints(row.practicePoints) }}
-                  <div class="term-caption">{{ row.practiceCount }} 题</div>
+                  <div v-if="row.practiceCount !== null" class="term-caption">
+                    {{ displayPracticeCount(row.practiceCount) }}
+                  </div>
+                  <div v-if="practiceSourceLabel(row.practiceSourceStatus)" class="term-caption">
+                    {{ practiceSourceLabel(row.practiceSourceStatus) }}
+                  </div>
                 </template>
               </el-table-column>
               <el-table-column
@@ -223,10 +228,12 @@ import { ElMessage } from 'element-plus'
 import type { TrainingTerm } from '@/api/terms'
 import {
   displayPoints,
+  displayPracticeCount,
   displayTeam,
   getManagedScore,
   getManagedScores,
   getMyScores,
+  practiceSourceLabel,
   saveScoreReview,
   setScoreAssessment,
   type ReviewInput,

@@ -37,7 +37,7 @@ const router = createRouter({
           path: 'stats',
           name: 'Stats',
           component: () => import('@/views/stats/StatsView.vue'),
-          meta: { title: 'CP Traker' },
+          meta: { title: 'CP Tracker' },
         },
         // 2. 队员管理 (包含子路由)
         {

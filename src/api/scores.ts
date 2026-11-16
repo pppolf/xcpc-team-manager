@@ -2,6 +2,14 @@ import http from '@/utils/http'
 import type { TrainingTerm } from './terms'
 
 export type ReviewStatus = 'scored' | 'absent' | 'excused' | 'exempt' | 'makeup' | 'invalidated'
+export type PracticeSourceStatus = 'available' | 'unlinked' | 'unavailable'
+
+const practiceSourceLabels = {
+  available: '',
+  unlinked: '尚未绑定协会官网账号',
+  unavailable: '协会官网刷题数据暂不可用',
+} satisfies Record<PracticeSourceStatus, string>
+export const practiceSourceLabel = (status: PracticeSourceStatus) => practiceSourceLabels[status]
 
 export interface ScoreReview {
   status: ReviewStatus
@@ -53,10 +61,11 @@ export interface ScoreDetailData {
     items: TrainingScore[]
   }
   practice: {
-    points: number
-    effectiveCount: number
-    syncedCount: number
-    byPlatform: { platform: string; count: number }[]
+    sourceStatus: PracticeSourceStatus
+    points: number | null
+    effectiveCount: number | null
+    syncedCount: number | null
+    byPlatform: { platform: string; count: number | null }[]
     review: ScoreReview | null
   }
   assessment: ItemScore & {
@@ -74,8 +83,9 @@ export interface ScoreRow {
   totalMax: number
   rank: number
   trainingPoints: number | null
-  practicePoints: number
-  practiceCount: number
+  practicePoints: number | null
+  practiceCount: number | null
+  practiceSourceStatus: PracticeSourceStatus
   assessmentPoints: number | null
   assessmentRank: number | null
 }
@@ -124,5 +134,6 @@ export const saveScoreReview = (
   })
 
 export const displayPoints = (value: number | null) => (value === null ? '—' : value.toFixed(2))
+export const displayPracticeCount = (value: number | null) => (value === null ? '—' : `${value} 题`)
 export const displayTeam = (team: string) =>
   team === 'First' ? '一队' : team === 'Second' ? '二队' : '—'
