@@ -48,7 +48,7 @@ export interface TableData {
 }
 
 export const getChartDataApi = (period: string, userId?: string) =>
-  http.get<TrackerResponse<StatsData>>('/stats/charts', { period, userId })
+  http.get<TrackerResponse<StatsData>>('/stats/charts', { period, userId: userId || undefined })
 
 // 获取表格数据
 export const getSubmissionListApi = (params: SubmissionParams) =>

@@ -560,7 +560,7 @@ const statsCards = ref([
 ])
 
 const userStore = useUserStore()
-const viewingUserId = ref('')
+const viewingUserId = ref<string | null>()
 const viewingUser = ref<User | null>(null)
 const memberOptions = ref<User[]>([])
 const memberLoading = ref(false)
@@ -581,7 +581,7 @@ const viewingUserLabel = computed(() => {
   return `${user.realName || user.username}${user.studentId ? `（${user.studentId}）` : ''}`
 })
 const canViewMembers = computed(() => userStore.isAdmin && userStore.userInfo?.status === 'Active')
-const statsUserId = computed(() => (canViewMembers.value ? viewingUserId.value : ''))
+const statsUserId = computed(() => (canViewMembers.value ? viewingUserId.value || undefined : undefined))
 const viewingAnotherMember = computed(
   () => !!statsUserId.value && statsUserId.value !== userStore.userInfo?._id,
 )
@@ -616,7 +616,7 @@ const searchMembers = async (keyword = '') => {
   }
 }
 
-const handleViewingUserChange = (userId: string) => {
+const handleViewingUserChange = (userId?: string | null) => {
   viewingUser.value = userId
     ? memberOptions.value.find((member) => member._id === userId) || userStore.userInfo
     : userStore.userInfo
@@ -937,7 +937,7 @@ const loadTable = async () => {
   const params: SubmissionParams = {
     page: queryParams.page,
     size: queryParams.size,
-    userId: statsUserId.value || undefined,
+    userId: statsUserId.value,
     problemId: queryParams.problemId,
     title: queryParams.title,
     minDiff: queryParams.minDiff,
