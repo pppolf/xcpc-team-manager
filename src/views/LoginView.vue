@@ -5,87 +5,198 @@
         <el-icon :size="40" color="#409EFF" class="logo-icon"><Trophy /></el-icon>
         <h2>XCPC 集训队管理系统</h2>
       </div>
-
       <el-card class="login-card" shadow="hover">
-        <el-form label-position="top" @submit.prevent size="large">
-          <el-form-item label="账号">
+        <h3 class="association-title">协会官网账号登录</h3>
+        <p class="association-tip">使用协会官网账号或邮箱，按已绑定学号关联队员。</p>
+        <el-tabs v-model="loginType" stretch @tab-change="errorMsg = ''">
+          <el-tab-pane label="账号密码" name="password" />
+          <el-tab-pane label="邮箱验证码" name="code" />
+        </el-tabs>
+        <el-form label-position="top" size="large" @submit.prevent="handleLogin">
+          <el-form-item :label="loginType === 'code' ? '官网绑定邮箱' : '官网账号或邮箱'">
             <el-input
-              v-model="username"
-              placeholder="请输入您的用户名"
+              v-model="account"
+              :placeholder="
+                loginType === 'code'
+                  ? '请输入官网绑定邮箱'
+                  : '请输入官网账号或邮箱（不支持学号登录）'
+              "
               :prefix-icon="User"
-              @keyup.enter="handleLogin"
+              autocomplete="username"
             />
           </el-form-item>
-          <el-form-item label="密码">
+          <el-form-item v-if="loginType === 'password'" label="官网密码">
             <el-input
-              type="password"
               v-model="password"
-              placeholder="登录密码"
+              type="password"
+              placeholder="请输入协会官网密码"
               :prefix-icon="Lock"
+              show-password
+              autocomplete="current-password"
             />
           </el-form-item>
-
+          <el-form-item v-else label="邮箱验证码">
+            <div class="code-row">
+              <el-input
+                v-model="code"
+                placeholder="六位验证码"
+                maxlength="6"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+              />
+              <el-button :disabled="countdown > 0" :loading="sendingCode" @click="sendCode">
+                {{ countdown > 0 ? `${countdown} 秒后重发` : '发送验证码' }}
+              </el-button>
+            </div>
+          </el-form-item>
           <el-button
             type="primary"
-            color="#409EFF"
+            native-type="submit"
             class="w-100 login-btn"
-            @click="handleLogin"
             :loading="loading"
             round
+            >登录</el-button
           >
-            立即登录
-          </el-button>
-
-          <div v-if="errorMsg" class="error-text">
-            <el-icon><WarningFilled /></el-icon> {{ errorMsg }}
+          <div v-if="errorMsg" class="error-text" role="alert">
+            <el-icon><WarningFilled /></el-icon>{{ errorMsg }}
           </div>
         </el-form>
+        <a
+          class="association-link"
+          href="https://www.cwnupaa.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          >前往协会官网注册 / 找回密码</a
+        >
       </el-card>
       <div class="login-footer">
         © 2025 — {{ new Date().getFullYear() }} XCPC 集训队管理系统 | 版权所有.
       </div>
     </div>
+    <el-button class="system-login-entry" plain :icon="Lock" @click="systemVisible = true"
+      >系统账号登录</el-button
+    >
+    <el-dialog
+      v-model="systemVisible"
+      title="系统账号登录"
+      width="min(400px, calc(100vw - 32px))"
+      @closed="clearSystemForm"
+    >
+      <p class="association-tip">仅供系统管理员 admin 使用。</p>
+      <el-form label-position="top" @submit.prevent="handleSystemLogin">
+        <el-form-item label="系统账号"
+          ><el-input v-model="systemUsername" autocomplete="username"
+        /></el-form-item>
+        <el-form-item label="系统密码"
+          ><el-input
+            v-model="systemPassword"
+            type="password"
+            show-password
+            autocomplete="current-password"
+        /></el-form-item>
+        <p v-if="systemError" class="error-text" role="alert">{{ systemError }}</p>
+        <el-button native-type="submit" type="primary" class="w-100" :loading="systemLoading"
+          >登录系统账号</el-button
+        >
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { loginApi } from '@/api'
+import { ref, onUnmounted } from 'vue'
+import { loginApi, systemLoginApi, sendLoginCodeApi, type LoginResponse } from '@/api'
 import { useUserStore } from '@/stores/user'
 import { ElMessage } from 'element-plus'
-// 引入需要的图标
 import { User, Lock, Trophy, WarningFilled } from '@element-plus/icons-vue'
 
-const username = ref('')
+const loginType = ref<'password' | 'code'>('password')
+const account = ref('')
 const password = ref('')
+const code = ref('')
 const loading = ref(false)
 const errorMsg = ref('')
-const router = useRouter()
+const sendingCode = ref(false)
+const countdown = ref(0)
+let countdownTimer: ReturnType<typeof setInterval> | undefined
+const systemVisible = ref(false)
+const systemUsername = ref('admin')
+const systemPassword = ref('')
+const systemLoading = ref(false)
+const systemError = ref('')
 const userStore = useUserStore()
+const errorText = (error: unknown) =>
+  error instanceof Error ? error.message : '登录失败，请稍后重试'
 
+const finishLogin = async (data: LoginResponse) => {
+  userStore.setToken(data.token)
+  userStore.setUser(data.user)
+  ElMessage.success(`欢迎回来，${data.user.realName}`)
+  window.location.replace('/admin/overview')
+}
 const handleLogin = async () => {
+  if (loading.value) return
+  errorMsg.value = ''
+  const credential = loginType.value === 'code' ? code.value.trim() : password.value
+  if (!account.value.trim() || !credential) {
+    errorMsg.value = '请填写账号和登录凭证'
+    return
+  }
   loading.value = true
   try {
-    // 调用 API
-    const data = await loginApi(username.value, password.value) // data 被推断为 LoginResponse
-
-    // 1. 存储 Token (关键!)
-    userStore.setToken(data.token)
-
-    // 2. 存储用户信息到 Pinia
-    userStore.setUser(data.user)
-
-    ElMessage.success(`欢迎回来，${data.user.realName}`)
-    await router.replace('/admin/overview')
-  } catch (err) {
-    // 错误处理已在 http.ts 的拦截器中统一处理了 (ElMessage.error)
-    // 这里只需要处理 loading 状态
-    console.error(err)
+    await finishLogin(await loginApi(loginType.value, account.value.trim(), credential))
+  } catch (error) {
+    errorMsg.value = errorText(error)
   } finally {
+    password.value = ''
+    code.value = ''
     loading.value = false
   }
 }
+const sendCode = async () => {
+  if (sendingCode.value || countdown.value > 0) return
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account.value.trim())) {
+    errorMsg.value = '请输入正确的官网绑定邮箱'
+    return
+  }
+  sendingCode.value = true
+  errorMsg.value = ''
+  try {
+    await sendLoginCodeApi(account.value.trim())
+    ElMessage.success('验证码已发送，请查看邮箱')
+    countdown.value = 60
+    countdownTimer = setInterval(() => {
+      countdown.value -= 1
+      if (countdown.value <= 0) clearInterval(countdownTimer)
+    }, 1000)
+  } catch (error) {
+    errorMsg.value = errorText(error)
+  } finally {
+    sendingCode.value = false
+  }
+}
+const clearSystemForm = () => {
+  systemPassword.value = ''
+  systemError.value = ''
+}
+const handleSystemLogin = async () => {
+  if (systemLoading.value) return
+  if (!systemUsername.value.trim() || !systemPassword.value) {
+    systemError.value = '请填写系统账号和密码'
+    return
+  }
+  systemError.value = ''
+  systemLoading.value = true
+  try {
+    await finishLogin(await systemLoginApi(systemUsername.value.trim(), systemPassword.value))
+  } catch (error) {
+    systemError.value = errorText(error)
+  } finally {
+    systemPassword.value = ''
+    systemLoading.value = false
+  }
+}
+onUnmounted(() => clearInterval(countdownTimer))
 </script>
 
 <style scoped>
@@ -94,7 +205,8 @@ const handleLogin = async () => {
   justify-content: center;
   align-items: center;
   min-height: 100vh;
-  padding: 24px;
+  box-sizing: border-box;
+  padding: 24px 24px 90px;
   /* 使用深色渐变背景，显得更专业 */
   background: linear-gradient(135deg, #1c2438 0%, #3a527f 100%);
   background-size: cover;
@@ -193,7 +305,7 @@ const handleLogin = async () => {
 @media screen and (max-width: 480px) {
   .login-container {
     align-items: flex-start;
-    padding: 42px 14px 20px;
+    padding: 42px 14px 90px;
   }
 
   .login-header {
@@ -221,5 +333,34 @@ const handleLogin = async () => {
     padding: 0 8px;
     line-height: 1.5;
   }
+}
+.association-title {
+  margin: 0 0 8px;
+  color: #303133;
+}
+.association-tip {
+  color: #909399;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.association-link {
+  display: inline-block;
+  margin-top: 24px;
+  color: #409eff;
+  font-size: 13px;
+}
+.code-row {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+}
+.code-row .el-input {
+  min-width: 0;
+}
+.system-login-entry {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2;
 }
 </style>

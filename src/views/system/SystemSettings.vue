@@ -1,15 +1,18 @@
 <template>
   <div class="settings-container">
     <el-tabs v-model="activeTab" type="border-card" class="settings-tabs">
+      <el-tab-pane label="学期管理" name="terms" v-if="userStore.isAdmin">
+        <TermManagement />
+      </el-tab-pane>
       <el-tab-pane label="全局系统配置" name="system" v-if="userStore.isAdmin">
         <el-card shadow="hover" class="setting-card">
           <template #header>
             <div class="card-header">
               <div class="header-left">
                 <el-icon class="header-icon"><Calendar /></el-icon>
-                <span>赛季生命周期管理</span>
+                <span>赛季管理</span>
               </div>
-              <el-tag type="danger" effect="dark">核心功能</el-tag>
+
             </div>
           </template>
 
@@ -28,9 +31,9 @@
           </div>
 
           <el-alert
-            title="赛季切换警告"
-            type="error"
-            description="此操作不可逆！切换后，系统将自动执行：1. 归档当前赛季所有数据为'历史荣誉'；2. 清零所有现役队员的比赛分与刷题分。"
+            title="赛季归档"
+            type="warning"
+            description="切换赛季会保存本赛季的队员 Rating 快照，新赛季继续使用协会官网和协会 OJ 的评分。"
             show-icon
             :closable="false"
             class="warning-alert"
@@ -55,239 +58,77 @@
             <div class="card-header">
               <div class="header-left">
                 <el-icon class="header-icon"><Tools /></el-icon>
-                <span>数据维护 (Maintenance)</span>
+                <span>数据维护</span>
               </div>
             </div>
           </template>
 
           <el-row :gutter="20">
-            <el-col :span="12">
+            <el-col :xs="24" :md="8">
               <div class="tool-item">
                 <div class="tool-icon orange">
                   <el-icon><TrendCharts /></el-icon>
                 </div>
                 <div class="tool-content">
-                  <h4>强制月度结算</h4>
-                  <p>手动触发上个月的积分结算逻辑。</p>
-                  <el-button type="warning" plain size="small" @click="handleForceSettle"
+                  <h4>月度刷题统计</h4>
+                  <p>结算上个月的队员刷题数。</p>
+                  <el-button type="warning" plain size="small" :loading="settling" @click="handleForceSettle"
                     >立即执行</el-button
                   >
                 </div>
               </div>
             </el-col>
-            <el-col :span="12">
+            <el-col :xs="24" :md="8">
               <div class="tool-item">
                 <div class="tool-icon blue">
                   <el-icon><Refresh /></el-icon>
                 </div>
                 <div class="tool-content">
-                  <h4>全量数据重算</h4>
-                  <p>获取刷题总数并且刷新全队比赛Rating和赛季Rating。</p>
-                  <el-button type="primary" plain size="small" @click="handleRecalculate"
-                    >开始重算</el-button
-                  >
+                  <h4>全队刷题数</h4>
+                  <p>更新队员在各 OJ 的刷题总量。</p>
+                  <el-button type="primary" plain size="small" :loading="refreshingSolved" @click="refreshSolved">
+                    刷新刷题数
+                  </el-button>
+                </div>
+              </div>
+            </el-col>
+            <el-col :xs="24" :md="8">
+              <div class="tool-item">
+                <div class="tool-icon blue"><el-icon><Refresh /></el-icon></div>
+                <div class="tool-content">
+                  <h4>全队 Rating</h4>
+                  <p>同步协会官网和协会 OJ 的评分，各占综合 Rating 的 50%。</p>
+                  <el-button type="primary" plain size="small" :loading="syncingRatings" @click="handleRecalculate">
+                    同步 Rating
+                  </el-button>
+                  <p v-if="syncResult" role="status">{{ syncResult }}</p>
                 </div>
               </div>
             </el-col>
           </el-row>
         </el-card>
-
-        <el-card shadow="hover" class="setting-card">
-          <template #header>
-            <div class="card-header">
-              <div class="header-left">
-                <el-icon class="header-icon"><Trophy /></el-icon>
-                <span>手动赛事管理</span>
-              </div>
-              <div class="header-actions">
-                <el-button
-                  type="primary"
-                  plain
-                  :icon="Refresh"
-                  :loading="refreshing"
-                  @click="handleRefreshCrawler"
-                >
-                  更新爬虫
-                </el-button>
-                <el-button type="success" :icon="Plus" @click="dialogVisible = true"
-                  >添加赛事</el-button
-                >
-              </div>
-            </div>
-          </template>
-
-          <el-alert
-            title="规则说明：cf/at/nc 比赛会自动抓取。在此处添加的「未开始」且「时间最近」的线下比赛，将自动成为首页顶部的倒计时目标。"
-            type="info"
-            show-icon
-            class="mb-4"
-            :closable="false"
-          />
-
-          <el-table :data="manualList" style="width: 100%" border stripe size="small">
-            <el-table-column prop="name" label="赛事名称" min-width="180">
-              <template #default="{ row }">
-                <span class="font-bold">{{ row.name }}</span>
-                <el-tag v-if="isTarget(row)" type="danger" size="small" class="ml-2" effect="dark"
-                  >当前目标</el-tag
-                >
-              </template>
-            </el-table-column>
-
-            <el-table-column prop="platform" label="平台" width="100">
-              <template #default="{ row }">
-                <el-tag size="small">{{ row.platform }}</el-tag>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="开始时间" width="160">
-              <template #default="{ row }">
-                {{ formatDate(row.startTime) }}
-              </template>
-            </el-table-column>
-
-            <el-table-column label="链接" show-overflow-tooltip>
-              <template #default="{ row }">
-                <a
-                  v-if="row.link"
-                  :href="row.link"
-                  target="_blank"
-                  class="text-blue-500 hover:underline"
-                  >{{ row.link }}</a
-                >
-                <span v-else class="text-gray-400">-</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="操作" width="80" align="center">
-              <template #default="{ row }">
-                <el-button
-                  type="danger"
-                  link
-                  :icon="Delete"
-                  @click="handleDelete(row._id)"
-                ></el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-
-        <el-card shadow="hover" class="setting-card">
-          <template #header>
-            <div class="card-header">
-              <div class="header-left">
-                <el-icon class="header-icon"><Trophy /></el-icon>
-                <span>AtCoder Cookie 管理</span>
-              </div>
-              <el-tag :type="hasCookie ? 'success' : 'info'" size="small">
-                {{ hasCookie ? '已配置' : '未配置' }}
-              </el-tag>
-            </div>
-          </template>
-
-          <div class="card-content">
-            <el-alert
-              title="重要说明：AtCoder 反爬虫严格，爬取题目和提交记录必须配置管理员的登录 Cookie。"
-              type="warning"
-              show-icon
-              :closable="false"
-              class="mb-4"
-            />
-
-            <el-form :model="form" label-position="top">
-              <el-form-item label="AtCoder Cookie (REVEL_SESSION)">
-                <el-input
-                  v-model="form.cookieValue"
-                  type="textarea"
-                  :rows="3"
-                  placeholder="粘贴完整的 Cookie 字符串，例如：REVEL_SESSION=..."
-                  clearable
-                />
-              </el-form-item>
-              <el-form-item>
-                <el-button type="primary" @click="saveCookie" :loading="loading">
-                  保存配置
-                </el-button>
-              </el-form-item>
-            </el-form>
-
-            <el-collapse class="mt-4 guide-collapse">
-              <el-collapse-item title="❓ 不知道怎么填？点击查看获取教程与示例" name="1">
-                <div class="guide-content">
-                  <el-steps direction="vertical" :active="3" finish-status="success">
-                    <el-step title="登录官网">
-                      <template #description>
-                        <p>
-                          使用 Chrome 或 Edge 浏览器访问
-                          <a href="https://atcoder.jp/login" target="_blank" class="link"
-                            >AtCoder 登录页面</a
-                          >
-                          并完成登录。
-                        </p>
-                      </template>
-                    </el-step>
-
-                    <el-step title="打开开发者工具 (F12)">
-                      <template #description>
-                        <p>
-                          按 <code>F12</code> 打开控制台，点击顶部菜单的
-                          <strong>Application (应用)</strong>。
-                        </p>
-                        <p>
-                          在左侧栏找到 <strong>Cookies</strong> ->
-                          <strong>https://atcoder.jp</strong>。
-                        </p>
-                      </template>
-                    </el-step>
-
-                    <el-step title="复制 REVEL_SESSION">
-                      <template #description>
-                        <p>
-                          找到名为 <code>REVEL_SESSION</code> 的行，复制它的
-                          <strong>Value</strong>。
-                        </p>
-
-                        <div class="devtools-mock">
-                          <div class="mock-header">
-                            <span>Name</span>
-                            <span>Value</span>
-                            <span>Domain</span>
-                          </div>
-                          <div class="mock-row target-row">
-                            <span class="col-name">REVEL_SESSION</span>
-                            <span class="col-value">Req7... (复制这串乱码)</span>
-                            <span>atcoder.jp</span>
-                          </div>
-                          <div class="mock-row">
-                            <span class="col-name">_ga</span>
-                            <span class="col-value">GA1.2...</span>
-                            <span>atcoder.jp</span>
-                          </div>
-                        </div>
-                      </template>
-                    </el-step>
-                  </el-steps>
-
-                  <div class="format-example">
-                    <p class="example-title">✅ 正确填入格式示例：</p>
-                    <el-alert type="success" :closable="false">
-                      <code class="code-block"
-                        >REVEL_SESSION=Req7%00... (后面通常是一长串字符)</code
-                      >
-                    </el-alert>
-                    <p class="note">
-                      注意：如果只复制了值，请手动在前面加上
-                      <code>REVEL_SESSION=</code>
-                    </p>
-                  </div>
-                </div>
-              </el-collapse-item>
-            </el-collapse>
-          </div>
-        </el-card>
+      </el-tab-pane>
+      <el-tab-pane label="数据接入与密钥" name="integrations" v-if="userStore.isAdmin">
+        <IntegrationKeys />
       </el-tab-pane>
 
-      <el-tab-pane label="个人安全设置" name="personal">
+      <el-tab-pane label="系统信息与安全" name="personal">
+        <el-card shadow="never" class="mb-4">
+          <el-descriptions title="系统账号信息" :column="1" border>
+            <el-descriptions-item label="本系统用户 ID">{{
+              userStore.userInfo?._id || '—'
+            }}</el-descriptions-item>
+            <el-descriptions-item label="协会官网账号">{{
+              verifiedWebsiteIdentity?.account || '尚未绑定，请使用官网账号重新登录'
+            }}</el-descriptions-item>
+            <el-descriptions-item label="协会官网用户 ID（外榜匹配）">{{
+              verifiedWebsiteIdentity?.userId || '未绑定'
+            }}</el-descriptions-item>
+            <el-descriptions-item label="学校 OJ 用户 ID（OJ 训练和补题）">{{
+              userStore.userInfo?.ojInfo.cwnuoj || '未绑定'
+            }}</el-descriptions-item>
+          </el-descriptions>
+        </el-card>
         <div class="password-wrapper">
           <el-card shadow="hover" class="password-card">
             <div class="pwd-header">
@@ -298,7 +139,18 @@
               <p class="subtitle">为了您的账户安全，建议定期更换密码</p>
             </div>
 
+            <div v-if="userStore.userInfo?.username !== 'admin'" class="pwd-form">
+              <p>当前使用协会官网账号登录，请前往官网修改或找回密码。</p>
+              <el-link
+                href="https://www.cwnupaa.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                type="primary"
+                >前往协会官网</el-link
+              >
+            </div>
             <el-form
+              v-else
               ref="pwdFormRef"
               :model="pwdForm"
               :rules="pwdRules"
@@ -355,38 +207,6 @@
         </div>
       </el-tab-pane>
     </el-tabs>
-
-    <el-dialog v-model="dialogVisible" title="添加手动赛事" width="500px">
-      <el-form :model="addForm" label-width="80px">
-        <el-form-item label="名称">
-          <el-input v-model="addForm.name" placeholder="如: 第 50 届 ICPC 昆明站" />
-        </el-form-item>
-        <el-form-item label="平台">
-          <el-select v-model="addForm.platform" style="width: 100%">
-            <el-option label="XCPC" value="XCPC" />
-            <el-option label="ICPC" value="ICPC" />
-            <el-option label="CCPC" value="CCPC" />
-            <el-option label="校内 (School)" value="School" />
-            <el-option label="其他 (Other)" value="Other" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="时间">
-          <el-date-picker
-            v-model="addForm.startTime"
-            type="datetime"
-            style="width: 100%"
-            placeholder="选择比赛开始时间"
-          />
-        </el-form-item>
-        <el-form-item label="链接">
-          <el-input v-model="addForm.link" placeholder="比赛主页链接 (选填)" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleAdd" :loading="adding">提交</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -405,9 +225,6 @@ import {
   Key,
   Unlock,
   Check,
-  Plus,
-  Delete,
-  Trophy,
 } from '@element-plus/icons-vue'
 import {
   getSeasonApi,
@@ -415,70 +232,18 @@ import {
   forceSettleApi,
   recalculateRatingsApi,
   updatePasswordApi,
-  getAtCoderCookie,
-  setAtCoderCookie,
 } from '@/api/config'
 import { refreshAllMembersApi } from '@/api/index'
-import http from '@/utils/http' // 🟢 新增
-import { formatDate } from '@/utils/helps' // 🟢 新增
-import dayjs from 'dayjs' // 🟢 新增
-
-// AtCoder 配置
-const loading = ref(false)
-const hasCookie = ref(false) // 从后端获取状态
-const form = reactive({
-  cookieValue: 'REVEL_SESSION=',
-})
-const fetchCookie = async () => {
-  const cookie = await getAtCoderCookie()
-  if (cookie) {
-    hasCookie.value = true
-    form.cookieValue = cookie
-  }
-}
-const saveCookie = async () => {
-  if (!form.cookieValue) {
-    ElMessage.warning('请填写 Cookie 内容')
-    return
-  }
-
-  // 简单的格式校验
-  if (!form.cookieValue.includes('REVEL_SESSION=')) {
-    // 也可以在这里自动给它补上前缀
-    form.cookieValue = `REVEL_SESSION=${form.cookieValue.trim()}`
-  }
-
-  loading.value = true
-  try {
-    await setAtCoderCookie(form.cookieValue)
-    ElMessage.success('Cookie 保存成功')
-    hasCookie.value = true
-    loading.value = false
-  } catch (error: any) {
-    console.log(error)
-    loading.value = false
-  }
-}
+import TermManagement from './components/TermManagement.vue'
+import IntegrationKeys from './components/IntegrationKeys.vue'
 
 const userStore = useUserStore()
-const activeTab = ref(userStore.isAdmin ? 'system' : 'personal')
-// 🟢 新增：刷新爬虫逻辑
-const refreshing = ref(false)
-
-const handleRefreshCrawler = async () => {
-  refreshing.value = true
-  try {
-    // 调用刚才写的后端接口
-    const res: any = await http.post('/upcoming/refresh')
-    ElMessage.success(res.message || `更新成功，抓取到 ${res.count} 场比赛`)
-    fetchManualList()
-  } catch (e: any) {
-    console.log(e)
-  } finally {
-    refreshing.value = false
-  }
-}
-
+const verifiedWebsiteIdentity = computed(() =>
+  userStore.userInfo?.associationIdentity?.studentId === userStore.userInfo?.studentId
+    ? userStore.userInfo?.associationIdentity
+    : undefined,
+)
+const activeTab = ref(userStore.isAdmin ? 'terms' : 'personal')
 // --- 赛季管理逻辑 ---
 const currentSeason = ref('Loading...')
 const seasonLoading = ref(false)
@@ -517,7 +282,7 @@ const handleSwitchSeason = async () => {
     // 第一重确认：普通弹窗
     await ElMessageBox.confirm(
       `即将结束赛季【${currentSeason.value}】并开启新赛季【${targetSeason}】。\n\n` +
-        `⚠️ 这将归档所有历史数据并清零所有现役队员积分，确定继续吗？`,
+        '当前赛季的队员 Rating 将保存为历史快照。确定继续吗？',
       '赛季换届确认 (1/2)',
       { confirmButtonText: '继续', cancelButtonText: '取消', type: 'warning' },
     )
@@ -551,70 +316,54 @@ const handleSwitchSeason = async () => {
 }
 
 // --- 数据维护逻辑 ---
+const settling = ref(false)
+const refreshingSolved = ref(false)
+const syncingRatings = ref(false)
+const syncResult = ref('')
+
 const handleForceSettle = async () => {
+  if (settling.value) return
   try {
-    await ElMessageBox.confirm('确定要强制执行上月结算吗？', '提示')
-    forceSettleApi()
-    ElMessage.success('结算指令已发送')
-  } catch (e) {
-    ElMessage.info(`取消: ${e}`)
+    await ElMessageBox.confirm('确定结算上个月的刷题数吗？', '月度刷题统计')
+    settling.value = true
+    const { count } = await forceSettleApi()
+    ElMessage.success(`已完成 ${count} 名队员的月度刷题统计。`)
+  } catch {
+    // The request client displays API errors; dismissing the dialog needs no message.
+  } finally {
+    settling.value = false
+  }
+}
+
+const refreshSolved = async () => {
+  if (refreshingSolved.value) return
+  try {
+    await ElMessageBox.confirm('刷新全队刷题数可能需要几分钟，确定继续吗？', '刷新刷题数')
+    refreshingSolved.value = true
+    const result = await refreshAllMembersApi()
+    ElMessage.info(`刷题数刷新完成，成功 ${result.successCount} 人，失败 ${result.failCount} 人。`)
+  } catch {
+    // API errors are displayed by the request client.
+  } finally {
+    refreshingSolved.value = false
   }
 }
 
 const handleRecalculate = async () => {
+  if (syncingRatings.value) return
+  syncingRatings.value = true
+  syncResult.value = ''
   try {
-    await ElMessageBox.confirm('这将重新爬取所有人的题目并重算 Rating, 耗时较长。', '提示')
-    await refreshAllMembersApi()
-    await recalculateRatingsApi()
-    ElMessage.success('任务已在后台启动')
-  } catch (e) {
-    ElMessage.info(`取消: ${e}`)
-  }
-}
-
-// =======================
-// 🟢 3. 手动赛事管理 (新增)
-// =======================
-const manualList = ref<any[]>([])
-const dialogVisible = ref(false)
-const adding = ref(false)
-const addForm = ref({ name: '', platform: 'ICPC', startTime: '', link: '' })
-
-const fetchManualList = async () => {
-  const res: any = await http.get('/upcoming')
-  if (res) {
-    manualList.value = res
-  }
-}
-
-// 判断哪一行是当前的首页目标
-const isTarget = (row: any) => {
-  const now = dayjs()
-  const futureContests = manualList.value
-    .filter((c) => dayjs(c.startTime).isAfter(now))
-    .sort((a, b) => dayjs(a.startTime).valueOf() - dayjs(b.startTime).valueOf())
-  return futureContests.length > 0 && futureContests[0]._id === row._id
-}
-
-const handleAdd = async () => {
-  if (!addForm.value.name || !addForm.value.startTime) return ElMessage.warning('请补全名称和时间')
-  adding.value = true
-  try {
-    await http.post('/upcoming', addForm.value)
-    ElMessage.success('添加成功')
-    dialogVisible.value = false
-    fetchManualList()
-    addForm.value = { name: '', platform: 'XCPC', startTime: '', link: '' }
+    const { total, count, failed, skipped } = await recalculateRatingsApi()
+    const notes = [`共 ${total} 人，同步成功 ${count} 人。`]
+    if (failed) notes.push(`${failed} 人的来源暂不可用，有同账号历史评分的沿用上次结果。`)
+    if (skipped) notes.push(`${skipped} 人的账号或评分在同步期间发生变化，下次同步时重试。`)
+    syncResult.value = notes.join('')
+  } catch {
+    // API errors are displayed by the request client.
   } finally {
-    adding.value = false
+    syncingRatings.value = false
   }
-}
-
-const handleDelete = async (id: string) => {
-  await ElMessageBox.confirm('确定删除该赛事吗？', '提示', { type: 'warning' })
-  await http.delete(`/upcoming/${id}`)
-  ElMessage.success('删除成功')
-  fetchManualList()
 }
 
 // --- 修改密码逻辑 ---
@@ -656,7 +405,7 @@ const submitPasswordChange = async () => {
         })
         ElMessage.success('密码修改成功，请重新登录')
         userStore.logout()
-        location.reload()
+        location.replace('/login')
       } catch (e) {
         console.log(e)
       }
@@ -667,8 +416,6 @@ const submitPasswordChange = async () => {
 onMounted(() => {
   if (userStore.isAdmin) {
     fetchSeason()
-    fetchManualList()
-    fetchCookie()
   }
 })
 </script>
@@ -886,87 +633,5 @@ onMounted(() => {
 }
 .font-bold {
   font-weight: bold;
-}
-
-.link {
-  color: var(--el-color-primary);
-  text-decoration: none;
-  &:hover {
-    text-decoration: underline;
-  }
-}
-
-/* 教程区域样式 */
-.guide-content {
-  padding: 10px;
-}
-
-/* 模拟 DevTools 样式 */
-.devtools-mock {
-  margin-top: 10px;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  background: #fff;
-  font-family: Consolas, Monaco, monospace;
-  font-size: 12px;
-
-  .mock-header {
-    background: #f5f7fa;
-    padding: 5px 10px;
-    border-bottom: 1px solid #ebeef5;
-    display: grid;
-    grid-template-columns: 150px 1fr 100px;
-    color: #909399;
-    font-weight: bold;
-  }
-
-  .mock-row {
-    padding: 8px 10px;
-    display: grid;
-    grid-template-columns: 150px 1fr 100px;
-    border-bottom: 1px solid #ebeef5;
-    color: #606266;
-
-    &:last-child {
-      border-bottom: none;
-    }
-
-    &.target-row {
-      background-color: #f0f9eb; /* 高亮行 */
-      color: #67c23a;
-      font-weight: bold;
-
-      .col-value {
-        color: #67c23a;
-      }
-    }
-
-    .col-value {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      margin-right: 10px;
-    }
-  }
-}
-
-.format-example {
-  margin-top: 20px;
-
-  .example-title {
-    font-weight: bold;
-    margin-bottom: 8px;
-  }
-
-  .code-block {
-    font-family: Consolas, Monaco, monospace;
-    font-weight: bold;
-  }
-
-  .note {
-    font-size: 12px;
-    color: #909399;
-    margin-top: 5px;
-  }
 }
 </style>

@@ -226,7 +226,7 @@ const submitImport = async () => {
 
   try {
     await ElMessageBox.confirm(
-      `即将导入 ${parsedData.value.length} 个队伍/排名记录，总参赛数设为 ${form.totalParticipants}。此操作会直接修改用户 Rating，是否继续？`,
+      `即将导入 ${parsedData.value.length} 个队伍/排名记录，总参赛数设为 ${form.totalParticipants}。确定录入这些比赛记录吗？`,
       '高风险操作',
       { type: 'warning', confirmButtonText: '确定导入' },
     )

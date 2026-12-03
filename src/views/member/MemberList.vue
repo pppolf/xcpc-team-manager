@@ -23,132 +23,189 @@
         </div>
       </div>
 
-      <el-form :model="filterForm" label-width="70px" class="filter-form">
-        <el-row :gutter="20">
-          <el-col :xs="24" :sm="12" :md="6" :lg="3">
-            <el-form-item label="账号">
-              <el-input
-                v-model="filterForm.username"
-                placeholder="学号"
-                clearable
-                :prefix-icon="Search"
+      <el-form
+        :model="filterForm"
+        label-position="top"
+        class="filter-form"
+        @submit.prevent="handleSearch"
+      >
+        <div class="filter-grid">
+          <el-form-item label="学号 / 系统账号">
+            <el-input
+              v-model="filterForm.username"
+              placeholder="输入学号或系统账号"
+              clearable
+              :prefix-icon="Search"
+              maxlength="100"
+            />
+          </el-form-item>
+          <el-form-item label="姓名">
+            <el-input
+              v-model="filterForm.realName"
+              placeholder="输入队员姓名"
+              clearable
+              :prefix-icon="Search"
+              maxlength="100"
+            />
+          </el-form-item>
+          <el-form-item label="学院">
+            <el-input
+              v-model="filterForm.college"
+              placeholder="输入学院名称"
+              clearable
+              maxlength="100"
+            />
+          </el-form-item>
+          <el-form-item label="年级">
+            <el-input
+              v-model="filterForm.grade"
+              placeholder="例如：2023级"
+              clearable
+              maxlength="100"
+            />
+          </el-form-item>
+          <el-form-item label="性别">
+            <el-select v-model="filterForm.gender" placeholder="全部性别" clearable>
+              <el-option label="男" value="男" />
+              <el-option label="女" value="女" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-select v-model="filterForm.status" placeholder="全部状态" clearable>
+              <el-option label="现役" value="Active" />
+              <el-option label="已退役" value="Retired" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="角色">
+            <el-select v-model="filterForm.role" placeholder="全部角色" clearable>
+              <el-option v-for="r in roleOptions" :key="r" :label="formatRole(r)" :value="r" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="队伍">
+            <el-select v-model="filterForm.trainingTeam" placeholder="全部队伍" clearable>
+              <el-option
+                v-for="team in trainingTeamOptions"
+                :key="team.value"
+                :label="team.label"
+                :value="team.value"
               />
-            </el-form-item>
-          </el-col>
-          <el-col :xs="12" :sm="6" :md="6" :lg="3">
-            <el-form-item label="姓名">
-              <el-input
-                v-model="filterForm.realName"
-                placeholder="姓名"
-                clearable
-                :prefix-icon="Search"
-              />
-            </el-form-item>
-          </el-col>
-          <el-col :xs="24" :sm="12" :md="6" :lg="4">
-            <el-form-item label="学院">
-              <el-input v-model="filterForm.college" placeholder="输入学院" clearable />
-            </el-form-item>
-          </el-col>
-          <el-col :xs="24" :sm="12" :md="6" :lg="3">
-            <el-form-item label="年级">
-              <el-input v-model="filterForm.grade" placeholder="如: 2023级" clearable />
-            </el-form-item>
-          </el-col>
-          <el-col :xs="12" :sm="6" :md="4" :lg="3">
-            <el-form-item label="性别">
-              <el-select v-model="filterForm.gender" placeholder="全部" clearable>
-                <el-option label="男" value="男" />
-                <el-option label="女" value="女" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :xs="12" :sm="6" :md="4" :lg="3">
-            <el-form-item label="状态">
-              <el-select v-model="filterForm.status" placeholder="全部" clearable>
-                <el-option label="在役" value="Active" />
-                <el-option label="⭐已退役" value="Retired" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :xs="12" :sm="6" :md="4" :lg="4">
-            <el-form-item label="角色">
-              <el-select v-model="filterForm.role" placeholder="全部" clearable>
-                <el-option v-for="r in roleOptions" :key="r" :label="formatRole(r)" :value="r" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :xs="12" :sm="6" :md="4" :lg="3">
-            <el-form-item label="队伍">
-              <el-select v-model="filterForm.trainingTeam" placeholder="全部" clearable>
-                <el-option
-                  v-for="team in trainingTeamOptions"
-                  :key="team.value"
-                  :label="team.label"
-                  :value="team.value"
-                />
-              </el-select>
-            </el-form-item>
-          </el-col>
-
-          <el-col :xs="24" :sm="24" :md="8" :lg="24" class="btn-col">
-            <div class="search-btns">
-              <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-              <el-button :icon="RefreshRight" @click="handleReset">重置</el-button>
-            </div>
-          </el-col>
-        </el-row>
+            </el-select>
+          </el-form-item>
+        </div>
+        <div class="filter-footer">
+          <div class="filter-summary" role="status" aria-live="polite">
+            <span class="live-filter-hint"><span class="live-filter-dot" />实时筛选</span>
+            <span v-if="loading">正在更新结果…</span>
+            <span v-else-if="loadFailed">暂时无法加载，筛选内容已保留</span>
+            <span v-else-if="hasActiveFilters && pagination.total === 0"
+              >未找到匹配队员，筛选内容已保留</span
+            >
+            <span v-else
+              >共 <strong>{{ pagination.total }}</strong> 名队员</span
+            >
+          </div>
+          <el-button :icon="RefreshRight" :disabled="!hasActiveFilters" @click="handleReset"
+            >重置筛选</el-button
+          >
+        </div>
       </el-form>
     </el-card>
 
     <el-card shadow="never" class="table-card">
       <div v-if="userStore.isAdmin" class="batch-toolbar">
-        <div class="batch-summary">已选择 {{ selectedMembers.length }} 名队员</div>
+        <el-button :icon="Edit" @click="studentBatchVisible = true">按学号批量修改</el-button>
+        <div class="batch-summary">本页已选择 {{ selectedMembers.length }} 名队员</div>
+        <el-select
+          v-model="batchStatus"
+          clearable
+          placeholder="在役状态保持不变"
+          class="batch-team-select"
+          :disabled="!selectedMembers.length || batchUpdating || loading"
+        >
+          <el-option label="设为现役" value="Active" /><el-option
+            label="设为退役"
+            value="Retired"
+          />
+        </el-select>
         <el-select
           v-model="batchTrainingTeam"
-          placeholder="调整到队伍"
+          clearable
+          placeholder="队伍保持不变"
           class="batch-team-select"
-          :disabled="selectedMembers.length === 0"
+          :disabled="!selectedMembers.length || batchUpdating || loading"
         >
           <el-option
             v-for="team in trainingTeamOptions"
             :key="team.value"
-            :label="team.label"
+            :label="`设为${team.label}`"
             :value="team.value"
           />
         </el-select>
         <el-button
           type="primary"
-          :disabled="selectedMembers.length === 0 || !batchTrainingTeam"
+          :disabled="!selectedMembers.length || (!batchStatus && !batchTrainingTeam) || loading"
           :loading="batchUpdating"
-          @click="handleBatchUpdateTeam"
+          @click="handleBatchUpdateMembers"
+          >批量修改</el-button
         >
-          批量调整队伍
-        </el-button>
+        <el-button
+          v-if="selectedMembers.length"
+          link
+          :disabled="batchUpdating"
+          @click="memberTable?.clearSelection()"
+          >取消选择</el-button
+        >
       </div>
 
       <el-table
+        ref="memberTable"
+        class="member-table"
+        row-key="_id"
         :data="tableData"
         stripe
         style="width: 100%"
         v-loading="loading"
         size="large"
+        scrollbar-always-on
+        :scrollbar-tabindex="0"
         @selection-change="handleSelectionChange"
       >
-        <el-table-column v-if="userStore.isAdmin" type="selection" width="48" fixed />
-        <el-table-column prop="realName" label="姓名" width="100" fixed>
+        <template #empty>
+          <el-empty
+            v-if="!loading"
+            :image-size="88"
+            :description="
+              hasActiveFilters ? '没有找到符合条件的队员，可调整筛选条件' : '暂无队员信息'
+            "
+          />
+          <span v-else>正在加载队员信息…</span>
+        </template>
+        <el-table-column
+          v-if="userStore.isAdmin"
+          type="selection"
+          :selectable="canSelectMember"
+          :width="isCompactTable ? 36 : 48"
+          fixed="left"
+        />
+        <el-table-column
+          prop="realName"
+          label="姓名"
+          :width="isCompactTable ? 80 : 110"
+          fixed="left"
+          show-overflow-tooltip
+        >
           <template #default="{ row }">
             <span class="name-text">{{ row.realName }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="avatar" width="100" label="头像" fixed>
+        <el-table-column prop="avatar" width="80" label="头像">
           <template #default="{ row }">
             <el-avatar :src="row.avatar" v-if="row.avatar" />
             <el-avatar v-else> {{ row.realName[0] }} </el-avatar>
           </template>
         </el-table-column>
 
-        <el-table-column label="基本信息" min-width="120">
+        <el-table-column label="基本信息" min-width="280" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="info-cell">
               <div class="info-row">
@@ -162,9 +219,9 @@
           </template>
         </el-table-column>
 
-        <el-table-column prop="grade" label="年级" min-width="100" sortable />
+        <el-table-column prop="grade" label="年级" min-width="120" sortable />
 
-        <el-table-column prop="trainingTeam" label="队伍" min-width="80" align="center">
+        <el-table-column prop="trainingTeam" label="队伍" min-width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="getTrainingTeamType(row.trainingTeam)" effect="plain">
               {{ formatTrainingTeam(row.trainingTeam) }}
@@ -172,7 +229,7 @@
           </template>
         </el-table-column>
 
-        <el-table-column prop="status" label="状态" min-width="100">
+        <el-table-column prop="status" label="状态" min-width="110">
           <template #default="{ row }">
             <el-tag v-if="row.status === 'Active'" type="success" effect="dark">现役</el-tag>
             <el-tag v-else-if="row.status === 'Retired'" type="primary" effect="dark"
@@ -182,13 +239,13 @@
           </template>
         </el-table-column>
 
-        <el-table-column prop="role" label="角色" min-width="80">
+        <el-table-column prop="role" label="角色" min-width="120">
           <template #default="{ row }">
             <el-tag :type="getRoleType(row.role)" effect="light">{{ formatRole(row.role) }}</el-tag>
           </template>
         </el-table-column>
 
-        <el-table-column prop="lastMonthSolved" align="center" label="上次结算" min-width="50">
+        <el-table-column prop="lastMonthSolved" align="center" label="上次结算" min-width="110">
           <template #default="{ row }">
             <span class="last-solve">{{ row.lastMonthSolved || 0 }}</span>
           </template>
@@ -198,7 +255,7 @@
           prop="problemNumber"
           align="center"
           label="总刷题数"
-          min-width="50"
+          min-width="150"
           sortable
         >
           <template #default="{ row }">
@@ -212,26 +269,45 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="220" fixed="right" align="center">
+        <el-table-column
+          label="操作"
+          :width="isCompactTable ? 108 : userStore.isAdmin ? 210 : 160"
+          fixed="right"
+          align="center"
+        >
           <template #default="{ row }">
-            <el-button link type="info" :icon="View" @click="handleView(row)"> 详情 </el-button>
-            <el-button type="primary" link icon="Trophy" @click="openHistoryDialog(row)">
-              荣誉档案
-            </el-button>
-            <template v-if="userStore.isAdmin">
-              <el-button link type="primary" :icon="Edit" @click="openDialog('edit', row)">
-                编辑
-              </el-button>
-              <el-button link type="danger" :icon="Delete" @click="handleDelete(row)">
-                删除
-              </el-button>
-              <el-button type="success" link @click="updateProblemSolved(row)">
-                刷新题量
-              </el-button>
-              <el-button type="warning" link @click="handleResetPassword(row)">
-                重置密码
-              </el-button>
-            </template>
+            <div class="row-actions">
+              <el-button link type="info" :icon="View" @click="handleView(row)"> 详情 </el-button>
+              <el-button
+                v-if="userStore.isAdmin"
+                link
+                type="primary"
+                :icon="Edit"
+                @click="openDialog('edit', row)"
+                >编辑</el-button
+              >
+              <el-dropdown trigger="click">
+                <el-button type="primary" link>更多</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item @click="openHistoryDialog(row)">荣誉档案</el-dropdown-item>
+                    <template v-if="userStore.isAdmin">
+                      <el-dropdown-item @click="updateProblemSolved(row)"
+                        >刷新题量</el-dropdown-item
+                      >
+                      <el-dropdown-item
+                        v-if="row.username === 'admin'"
+                        @click="handleResetPassword(row)"
+                        >重置密码</el-dropdown-item
+                      >
+                      <el-dropdown-item divided @click="handleDelete(row)"
+                        >删除队员</el-dropdown-item
+                      >
+                    </template>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -251,6 +327,80 @@
     </el-card>
 
     <BatchRefreshDrawer ref="batchDrawerRef" />
+    <el-dialog v-model="studentBatchVisible" title="按学号批量修改队员" width="min(620px, 94vw)">
+      <el-alert
+        type="info"
+        :closable="false"
+        title="一行一个学号。可只改在役状态、只改队伍，或同时修改；未选择的项目保持不变。"
+      />
+      <el-input
+        v-model="batchStudentText"
+        type="textarea"
+        :rows="9"
+        :disabled="studentBatchUpdating"
+        class="batch-student-input"
+        placeholder="例如：&#10;20240001&#10;20240002&#10;20240003"
+      />
+      <p class="batch-input-summary">
+        已输入 {{ parsedStudentIds.length }} 个不同学号，重复行自动去重，学号前导零保留。
+      </p>
+      <el-form label-position="top" class="batch-fields">
+        <el-form-item label="在役状态"
+          ><el-select
+            v-model="studentBatchStatus"
+            clearable
+            placeholder="保持原状态"
+            :disabled="studentBatchUpdating"
+            ><el-option label="设为现役" value="Active" /><el-option
+              label="设为退役"
+              value="Retired" /></el-select
+        ></el-form-item>
+        <el-form-item label="所属队伍"
+          ><el-select
+            v-model="studentBatchTeam"
+            clearable
+            placeholder="保持原队伍"
+            :disabled="studentBatchUpdating"
+            ><el-option label="设为一队" value="First" /><el-option
+              label="设为二队"
+              value="Second" /></el-select
+        ></el-form-item>
+      </el-form>
+      <el-alert
+        v-if="studentBatchResult"
+        :type="
+          hasBatchSkipped(studentBatchResult) || !studentBatchResult.matchedCount
+            ? 'warning'
+            : 'success'
+        "
+        :closable="false"
+        :title="`已匹配 ${studentBatchResult.matchedCount} 名队员，实际修改 ${studentBatchResult.modifiedCount} 名`"
+      >
+        <p v-if="studentBatchResult.unchangedCount">
+          {{ studentBatchResult.unchangedCount }} 名队员原本已是目标状态，无需重复修改。
+        </p>
+        <p v-if="studentBatchResult.notFound.length" class="batch-result-ids">
+          未找到的学号：{{ studentBatchResult.notFound.join('、') }}
+        </p>
+        <p v-if="studentBatchResult.protected.length" class="batch-result-ids">
+          系统或教师账号未修改：{{ studentBatchResult.protected.join('、') }}
+        </p>
+        <p v-if="studentBatchResult.changedDuringUpdateCount">
+          {{ studentBatchResult.changedDuringUpdateCount }} 名队员资料已变化，请刷新后重试。
+        </p>
+      </el-alert>
+      <template #footer
+        ><el-button :disabled="studentBatchUpdating" @click="studentBatchVisible = false"
+          >关闭</el-button
+        ><el-button
+          type="primary"
+          :disabled="!parsedStudentIds.length || (!studentBatchStatus && !studentBatchTeam)"
+          :loading="studentBatchUpdating"
+          @click="handleStudentBatchUpdate"
+          >确认批量修改</el-button
+        ></template
+      >
+    </el-dialog>
 
     <el-dialog
       v-model="dialogVisible"
@@ -282,7 +432,7 @@
                     <el-input
                       v-model="form.username"
                       :disabled="dialogType === 'edit'"
-                      placeholder="作为登录账号"
+                      placeholder="系统内账号，普通队员通过协会官网登录"
                     />
                   </el-form-item>
                 </el-col>
@@ -374,46 +524,6 @@
               </el-row>
             </div>
           </el-tab-pane>
-
-          <el-tab-pane label="竞赛账号">
-            <div class="section-block">
-              <el-alert
-                title="请准确填写各 OJ 的账号 ID 或 用户名，以便爬虫统计"
-                type="info"
-                :closable="false"
-                show-icon
-                style="margin-bottom: 15px"
-              />
-              <el-row :gutter="20">
-                <el-col :span="12"
-                  ><el-form-item label="Codeforces"
-                    ><el-input v-model="form.ojInfo.cf" placeholder="用户名" /></el-form-item
-                ></el-col>
-                <el-col :span="12"
-                  ><el-form-item label="AtCoder"
-                    ><el-input v-model="form.ojInfo.at" placeholder="用户名" /></el-form-item
-                ></el-col>
-                <el-col :span="12"
-                  ><el-form-item label="牛客"
-                    ><el-input v-model="form.ojInfo.nc" placeholder="UID (数字)" /></el-form-item
-                ></el-col>
-                <el-col :span="12"
-                  ><el-form-item label="洛谷"
-                    ><el-input v-model="form.ojInfo.lg" placeholder="用户名" /></el-form-item
-                ></el-col>
-                <el-col :span="12"
-                  ><el-form-item label="校内OJ"
-                    ><el-input
-                      v-model="form.ojInfo.cwnuoj"
-                      placeholder="UID (数字)" /></el-form-item
-                ></el-col>
-                <el-col :span="12"
-                  ><el-form-item label="vjudge"
-                    ><el-input v-model="form.ojInfo.vjudge" placeholder="用户名" /></el-form-item
-                ></el-col>
-              </el-row>
-            </div>
-          </el-tab-pane>
         </el-tabs>
       </el-form>
       <template #footer>
@@ -444,12 +554,6 @@
               <p class="username">@{{ currentUser.username }}</p>
             </div>
           </div>
-          <div class="header-right">
-            <div class="rating-box">
-              <div class="label">Total Rating</div>
-              <div class="val">{{ currentUser.rating || 0 }}</div>
-            </div>
-          </div>
         </div>
 
         <el-divider />
@@ -472,28 +576,24 @@
               {{ currentUser.status === 'Active' ? '现役' : '⭐已退役' }}
             </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="活跃系数">
-            {{ currentUser.ratingInfo?.activeCoefficient || 1.0 }}
-          </el-descriptions-item>
         </el-descriptions>
 
-        <h4 style="margin-top: 20px; margin-bottom: 10px">积分构成</h4>
-        <el-descriptions :column="3" direction="vertical" border>
-          <el-descriptions-item label="比赛分 (Contest)">
-            <span style="color: #409eff; font-weight: bold">{{
-              currentUser.ratingInfo?.contest || 0
-            }}</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="刷题分 (Practice)">
-            <span style="color: #e6a23c; font-weight: bold">{{
-              currentUser.ratingInfo?.problem || 0
-            }}</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="历史继承 (Legacy)">
-            <span style="color: #909399">{{ currentUser.ratingInfo?.legacy || 0 }}</span>
-          </el-descriptions-item>
+        <div v-if="currentUser.role !== 'Teacher'" class="member-rating">
+          <MemberRating :user="currentUser" />
+        </div>
+        <h4 style="margin-top: 20px; margin-bottom: 10px">协会官网身份（与学校 OJ 账号独立）</h4>
+        <el-descriptions :column="1" border>
+          <el-descriptions-item label="协会官网账号">{{
+            currentUser.associationIdentity?.studentId === currentUser.studentId
+              ? currentUser.associationIdentity?.account
+              : '尚未绑定，请队员使用官网账号重新登录'
+          }}</el-descriptions-item>
+          <el-descriptions-item label="协会官网用户 ID">{{
+            currentUser.associationIdentity?.studentId === currentUser.studentId
+              ? currentUser.associationIdentity?.userId
+              : '未绑定'
+          }}</el-descriptions-item>
         </el-descriptions>
-
         <h4 style="margin-top: 20px; margin-bottom: 10px">OJ 账号绑定</h4>
         <el-descriptions :column="1" border>
           <el-descriptions-item label="Codeforces">
@@ -508,11 +608,14 @@
           <el-descriptions-item label="洛谷">
             {{ currentUser.ojInfo?.lg || '未绑定' }}
           </el-descriptions-item>
-          <el-descriptions-item label="校内OJ">
+          <el-descriptions-item label="学校 OJ 用户 ID">
             {{ currentUser.ojInfo?.cwnuoj || '未绑定' }}
           </el-descriptions-item>
-          <el-descriptions-item label="vjudge">
+          <el-descriptions-item label="VJudge">
             {{ currentUser.ojInfo?.vjudge || '未绑定' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="上次从官网同步">
+            {{ formatTime(currentUser.associationOjSyncedAt || undefined) || '尚未同步' }}
           </el-descriptions-item>
         </el-descriptions>
       </div>
@@ -523,7 +626,7 @@
 
     <el-dialog
       v-model="contestDialogVisible"
-      :title="`📊 ${contestCurrentUser?.realName || ''} 竞赛生涯履历`"
+      :title="`🏆 ${contestCurrentUser?.realName || ''} 的官网认证荣誉`"
       width="1000px"
       destroy-on-close
       top="5vh"
@@ -534,24 +637,41 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, reactive } from 'vue'
+import MemberRating from '@/components/MemberRating.vue'
+import { ref, onMounted, onUnmounted, reactive, computed, watch } from 'vue'
 import {
   getMembersApi,
   addMemberApi,
   deleteMemberApi,
   updateMemberApi,
-  batchUpdateMemberTeamApi,
+  batchUpdateMembersApi,
+  type BatchMemberUpdateResult,
   exportActiveMembersApi,
   getUserDetailApi,
   refreshUserSolvedApi,
 } from '@/api'
-import type { TrainingTeam, User, Role, TShirtSize, UserParams } from '@/types/user'
-import { Search, Refresh, Plus, Edit, Delete, RefreshRight, View, Download } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import type {
+  MemberWriteData,
+  TrainingTeam,
+  Status,
+  User,
+  Role,
+  TShirtSize,
+  UserParams,
+} from '@/types/user'
+import { Search, Refresh, Plus, Edit, RefreshRight, View, Download } from '@element-plus/icons-vue'
+import {
+  ElMessage,
+  ElMessageBox,
+  type FormInstance,
+  type FormRules,
+  type TableInstance,
+} from 'element-plus'
 import BatchRefreshDrawer from './components/BatchRefreshDrawer.vue'
 import UserContestHistory from './components/UserContestHistory.vue'
 import { resetUserPasswordApi } from '@/api/config'
 import { useUserStore } from '@/stores/user'
+import { formatTime } from '@/utils/helps'
 
 const roleOptions: Role[] = ['Captain', 'Vice-Captain', 'Student-Coach', 'Member']
 const tsizeOptions: TShirtSize[] = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL']
@@ -561,12 +681,39 @@ const trainingTeamOptions: Array<{ label: string; value: TrainingTeam }> = [
 ]
 
 const loading = ref(false)
+const loadFailed = ref(false)
+const tableMedia = window.matchMedia('(max-width: 768px)')
+const isCompactTable = ref(tableMedia.matches)
+const updateCompactTable = (event: MediaQueryListEvent) => {
+  isCompactTable.value = event.matches
+}
 const submitting = ref(false)
 const batchUpdating = ref(false)
 const exporting = ref(false)
 const tableData = ref<User[]>([])
 const selectedMembers = ref<User[]>([])
 const batchTrainingTeam = ref<TrainingTeam>()
+const batchStatus = ref<Status>()
+const memberTable = ref<TableInstance>()
+const studentBatchVisible = ref(false)
+const studentBatchUpdating = ref(false)
+const batchStudentText = ref('')
+const studentBatchStatus = ref<Status>()
+const studentBatchTeam = ref<TrainingTeam>()
+const studentBatchResult = ref<BatchMemberUpdateResult | null>(null)
+const parsedStudentIds = computed(() => [
+  ...new Set(
+    batchStudentText.value
+      .split(/\r\n?|\n/)
+      .map((line) => line.trim())
+      .filter(Boolean),
+  ),
+])
+watch([batchStudentText, studentBatchStatus, studentBatchTeam], () => {
+  studentBatchResult.value = null
+})
+const canSelectMember = (user: User) =>
+  user.role !== 'Teacher' && user.username !== 'admin' && !batchUpdating.value && !loading.value
 const dialogVisible = ref(false)
 const viewVisible = ref(false)
 const currentUser = ref<User | null>(null)
@@ -590,8 +737,15 @@ const filterForm = reactive<Record<string, string>>({
   status: '',
   trainingTeam: '',
 })
+const hasActiveFilters = computed(() =>
+  Object.values(filterForm).some((value) => typeof value === 'string' && Boolean(value.trim())),
+)
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+let requestId = 0
+let resettingFilters = false
+let disposed = false
 
-const initialForm: User = {
+const initialForm: MemberWriteData = {
   username: '',
   realName: '',
   avatar: '',
@@ -607,15 +761,13 @@ const initialForm: User = {
   role: 'Member',
   status: 'Active',
   trainingTeam: 'Second',
-  rating: 0,
   problemNumber: 0,
   createdAt: '',
-  ojInfo: { cf: '', at: '', nc: '', lg: '', cwnuoj: '', vjudge: '' },
 }
 
-const form = reactive<User>(JSON.parse(JSON.stringify(initialForm)))
+const form = reactive<MemberWriteData>({ ...initialForm })
 
-const rules = reactive<FormRules<User>>({
+const rules = reactive<FormRules<MemberWriteData>>({
   username: [{ required: true, message: '必须填写登录账号', trigger: 'blur' }],
   role: [{ required: true, message: '必须选择角色', trigger: 'change' }],
   status: [{ required: true, message: '必须选择状态', trigger: 'change' }],
@@ -650,20 +802,24 @@ const handleView = async (row: User) => {
 
 const updateProblemSolved = async (row: User) => {
   try {
-    await ElMessageBox.confirm(`确定要重新同步 ${row.realName} 的刷题总数吗?`, '提示', { type: 'primary' })
+    await ElMessageBox.confirm(`确定要重新同步 ${row.realName} 的刷题总数吗?`, '提示', {
+      type: 'primary',
+    })
     try {
       const res = await refreshUserSolvedApi(row._id as string)
       if (res.errors.length > 0) {
-        ElMessage.warning(`${row.realName} 部分同步成功, 新增 ${res.increment} 题， 失败信息: ${res.errors}`)
+        ElMessage.warning(
+          `${row.realName} 部分同步成功, 新增 ${res.increment} 题， 失败信息: ${res.errors}`,
+        )
       } else {
         ElMessage.success(`${row.realName} 同步成功, 新增: ${res.increment} 题`)
       }
     } catch (error: any) {
-      console.log(error);
+      console.log(error)
     }
     fetchData()
   } catch (e: any) {
-    console.log(e);
+    console.log(e)
   }
 }
 
@@ -719,25 +875,69 @@ const handleSelectionChange = (rows: User[]) => {
   selectedMembers.value = rows
 }
 
-const handleBatchUpdateTeam = async () => {
-  if (!batchTrainingTeam.value) return ElMessage.warning('请选择要调整到的队伍')
-  const targetTeam = batchTrainingTeam.value
-  const userIds = selectedMembers.value.map((user) => user._id).filter((id): id is string => Boolean(id))
-
-  if (userIds.length === 0) return ElMessage.warning('请选择要调整的队员')
-
+const hasBatchSkipped = (result: BatchMemberUpdateResult) =>
+  result.notFound.length + result.protected.length + result.changedDuringUpdateCount > 0
+const notifyBatchResult = (result: BatchMemberUpdateResult) => {
+  const text = `已匹配 ${result.matchedCount} 名，实际修改 ${result.modifiedCount} 名，${result.unchangedCount} 名原本已是目标状态`
+  if (!result.matchedCount || hasBatchSkipped(result))
+    ElMessage.warning(`${text}；未找到或不可修改 ${result.requestedCount - result.matchedCount} 名`)
+  else ElMessage.success(text)
+}
+const handleBatchUpdateMembers = async () => {
+  const userIds = selectedMembers.value
+    .map((user) => user._id)
+    .filter((id): id is string => Boolean(id))
+  if (!userIds.length || (!batchStatus.value && !batchTrainingTeam.value) || batchUpdating.value)
+    return
   batchUpdating.value = true
   try {
-    await batchUpdateMemberTeamApi(userIds, targetTeam)
-    ElMessage.success(`已将 ${userIds.length} 名队员调整到${formatTrainingTeam(targetTeam)}`)
+    const result = await batchUpdateMembersApi({
+      userIds,
+      ...(batchStatus.value ? { status: batchStatus.value } : {}),
+      ...(batchTrainingTeam.value ? { trainingTeam: batchTrainingTeam.value } : {}),
+    })
+    notifyBatchResult(result)
+    batchStatus.value = undefined
     batchTrainingTeam.value = undefined
-    selectedMembers.value = []
-    fetchData()
+    memberTable.value?.clearSelection()
+    pagination.page = 1
+    await fetchData()
   } catch (error) {
     console.error(error)
-    ElMessage.error('批量调整队伍失败')
   } finally {
     batchUpdating.value = false
+  }
+}
+const handleStudentBatchUpdate = async () => {
+  const studentIds = parsedStudentIds.value
+  if (
+    studentBatchUpdating.value ||
+    !studentIds.length ||
+    (!studentBatchStatus.value && !studentBatchTeam.value)
+  )
+    return
+  if (
+    studentIds.length > 1000 ||
+    studentIds.some((id) => id.length > 64 || /[\s,，;；]/.test(id))
+  ) {
+    ElMessage.warning('请一行填写一个学号，不要使用逗号或空格分隔，每次最多 1000 个')
+    return
+  }
+  studentBatchUpdating.value = true
+  try {
+    const result = await batchUpdateMembersApi({
+      studentIds,
+      ...(studentBatchStatus.value ? { status: studentBatchStatus.value } : {}),
+      ...(studentBatchTeam.value ? { trainingTeam: studentBatchTeam.value } : {}),
+    })
+    studentBatchResult.value = result
+    notifyBatchResult(result)
+    pagination.page = 1
+    await fetchData()
+  } catch (error) {
+    console.error(error)
+  } finally {
+    studentBatchUpdating.value = false
   }
 }
 
@@ -753,16 +953,15 @@ type ExcelCell = string | { value: string; text?: boolean }
 
 const renderExcelCell = (cell: ExcelCell) => {
   const value = typeof cell === 'string' ? cell : cell.value
-  const textStyle = typeof cell === 'string' || !cell.text ? '' : ' style=\'mso-number-format:"\\@";\''
+  const textStyle =
+    typeof cell === 'string' || !cell.text ? '' : ' style=\'mso-number-format:"\\@";\''
   return `<td${textStyle}>${escapeExcelCell(value)}</td>`
 }
 
 const asTextCell = (value: unknown): ExcelCell => ({ value: String(value ?? ''), text: true })
 
 const downloadExcelFile = (filename: string, rows: ExcelCell[][]) => {
-  const tableRows = rows
-    .map((row) => `<tr>${row.map(renderExcelCell).join('')}</tr>`)
-    .join('')
+  const tableRows = rows.map((row) => `<tr>${row.map(renderExcelCell).join('')}</tr>`).join('')
   const content = `
     <html>
       <head>
@@ -863,14 +1062,18 @@ const handleExportActiveMembers = async () => {
 }
 
 const fetchData = async () => {
+  clearTimeout(searchTimer)
+  const currentRequest = ++requestId
   loading.value = true
+  loadFailed.value = false
+  const filterText = (key: string) => (filterForm[key] || '').trim()
   const params: UserParams = {
     page: pagination.page,
     pageSize: pagination.pageSize,
-    ...(filterForm.username && { username: filterForm.username }),
-    ...(filterForm.realName && { realName: filterForm.realName }),
-    ...(filterForm.college && { college: filterForm.college }),
-    ...(filterForm.grade && { grade: filterForm.grade }),
+    ...(filterText('username') && { account: filterText('username') }),
+    ...(filterText('realName') && { realName: filterText('realName') }),
+    ...(filterText('college') && { college: filterText('college') }),
+    ...(filterText('grade') && { grade: filterText('grade') }),
     ...(filterForm.gender && { gender: filterForm.gender }),
     ...(filterForm.role && { role: filterForm.role }),
     ...(filterForm.status && { status: filterForm.status }),
@@ -878,12 +1081,16 @@ const fetchData = async () => {
   }
   try {
     const res = await getMembersApi(params)
+    if (disposed || currentRequest !== requestId) return
+    // A zero-result response only updates the table; never reset filterForm.
+    memberTable.value?.clearSelection()
     tableData.value = res.list
     pagination.total = res.total
   } catch (error) {
+    if (!disposed && currentRequest === requestId) loadFailed.value = true
     console.error(error)
   } finally {
-    loading.value = false
+    if (!disposed && currentRequest === requestId) loading.value = false
   }
 }
 
@@ -893,11 +1100,35 @@ const handleSearch = () => {
 }
 
 const handleReset = () => {
+  resettingFilters = true
   Object.keys(filterForm).forEach((key) => (filterForm[key] = ''))
+  resettingFilters = false
   pagination.page = 1
-  pagination.pageSize = 10
   fetchData()
 }
+
+watch(
+  () => [filterForm.username, filterForm.realName, filterForm.college, filterForm.grade],
+  () => {
+    if (resettingFilters) return
+    clearTimeout(searchTimer)
+    ++requestId // Invalidate old responses as soon as typing changes the query.
+    pagination.page = 1
+    loading.value = true
+    searchTimer = setTimeout(() => {
+      void fetchData()
+    }, 300)
+  },
+  { flush: 'sync' },
+)
+
+watch(
+  () => [filterForm.gender, filterForm.status, filterForm.role, filterForm.trainingTeam],
+  () => {
+    if (!resettingFilters) handleSearch()
+  },
+  { flush: 'sync' },
+)
 
 const handleSizeChange = (val: number) => {
   pagination.pageSize = val
@@ -913,14 +1144,13 @@ const openDialog = (type: 'add' | 'edit', row?: User) => {
   dialogType.value = type
   dialogVisible.value = true
   if (type === 'add') {
-    Object.assign(form, JSON.parse(JSON.stringify(initialForm)))
-    form.rating = 0
+    Object.assign(form, initialForm)
     form.problemNumber = 0
     delete form._id
     setTimeout(() => formRef.value?.clearValidate(), 0)
   } else if (row) {
-    Object.assign(form, JSON.parse(JSON.stringify(row)))
-    if (!form.ojInfo) form.ojInfo = {}
+    const keys = Object.keys(initialForm) as (keyof MemberWriteData)[]
+    Object.assign(form, Object.fromEntries(keys.map((key) => [key, row[key]])), { _id: row._id })
   }
 }
 
@@ -990,43 +1220,162 @@ const openHistoryDialog = (row: User) => {
 }
 
 onMounted(() => {
+  tableMedia.addEventListener('change', updateCompactTable)
   fetchData()
+})
+onUnmounted(() => {
+  disposed = true
+  ++requestId
+  clearTimeout(searchTimer)
+  tableMedia.removeEventListener('change', updateCompactTable)
 })
 </script>
 
 <style scoped lang="scss">
+.batch-student-input {
+  margin-top: 16px;
+}
+.batch-input-summary {
+  font-size: 13px;
+  color: #909399;
+}
+.batch-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.batch-fields :deep(.el-select) {
+  width: 100%;
+}
+.batch-result-ids {
+  overflow-wrap: anywhere;
+}
+
 .member-list-container {
   padding: 0;
+  min-width: 0;
+  max-width: 100%;
   .filter-card {
     margin-bottom: 16px;
-    border: none;
+    border: 1px solid #e9edf5;
+    background: linear-gradient(180deg, #f8faff 0%, #ffffff 65%);
+    :deep(.el-card__body) {
+      padding: 22px 24px 18px;
+    }
     .filter-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
       margin-bottom: 20px;
-      border-bottom: 1px solid #f0f0f0;
-      padding-bottom: 15px;
+      .action-area {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .action-area :deep(.el-button) {
+        margin-left: 0;
+      }
       h3 {
         margin: 0;
         font-size: 18px;
         color: #303133;
       }
       .subtitle {
+        display: block;
         font-size: 13px;
         color: #909399;
-        margin-left: 10px;
+        margin-top: 6px;
       }
     }
     .filter-form {
-      .btn-col {
+      .filter-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 18px 20px;
+      }
+      :deep(.el-form-item) {
+        margin: 0;
+        min-width: 0;
+      }
+      :deep(.el-form-item__label) {
+        margin-bottom: 8px;
+        color: #606266;
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 20px;
+      }
+      :deep(.el-input),
+      :deep(.el-select) {
+        width: 100%;
+      }
+      :deep(.el-input__wrapper),
+      :deep(.el-select__wrapper) {
+        min-height: 38px;
+        box-sizing: border-box;
+        border-radius: 8px;
+      }
+      .filter-footer {
         display: flex;
-        justify-content: flex-end;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 22px;
+        padding-top: 16px;
+        border-top: 1px solid #edf0f6;
+      }
+      .filter-summary {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        font-size: 13px;
+        color: #909399;
+      }
+      .filter-summary strong {
+        color: #409eff;
+        font-weight: 600;
+      }
+      .live-filter-hint {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: #606266;
+      }
+      .live-filter-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #67c23a;
       }
     }
   }
   .table-card {
     border: none;
+    min-width: 0;
+    :deep(.el-card__body) {
+      min-width: 0;
+    }
+    .member-table {
+      width: 100%;
+      max-width: 100%;
+    }
+    :deep(.member-table .cell) {
+      white-space: nowrap;
+    }
+    .row-actions {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      :deep(.el-button) {
+        margin-left: 0;
+      }
+    }
     .batch-toolbar {
       display: flex;
       align-items: center;
@@ -1040,7 +1389,7 @@ onMounted(() => {
       font-size: 13px;
     }
     .batch-team-select {
-      width: 140px;
+      width: 180px;
     }
     .name-text {
       font-weight: 600;
@@ -1087,6 +1436,29 @@ onMounted(() => {
   }
 }
 
+@media screen and (max-width: 1200px) {
+  .member-list-container .filter-card .filter-form .filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 600px) {
+  .member-list-container .filter-card {
+    :deep(.el-card__body) {
+      padding: 18px 16px;
+    }
+    .filter-form .filter-grid {
+      gap: 14px;
+    }
+    .filter-form .filter-grid > :nth-child(-n + 4) {
+      grid-column: 1 / -1;
+    }
+    .filter-form .filter-footer {
+      align-items: flex-start;
+    }
+  }
+}
+
 /* 详情弹窗样式 */
 @media screen and (max-width: 1024px) {
   .member-list-container {
@@ -1113,9 +1485,6 @@ onMounted(() => {
     }
 
     .table-card {
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-
       .batch-toolbar {
         justify-content: flex-start;
       }
@@ -1149,39 +1518,12 @@ onMounted(() => {
           }
         }
       }
-
-      .filter-form {
-        :deep(.el-form-item) {
-          margin-bottom: 10px;
-        }
-
-        .btn-col,
-        .search-btns {
-          width: 100%;
-        }
-
-        .search-btns {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 8px;
-
-          .el-button {
-            margin-left: 0;
-          }
-        }
-      }
     }
 
     .table-card {
       :deep(.el-card__body) {
         padding-left: 0;
         padding-right: 0;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-      }
-
-      :deep(.el-table) {
-        min-width: 900px;
       }
 
       .batch-toolbar {
@@ -1218,6 +1560,9 @@ onMounted(() => {
 }
 
 .user-profile {
+  .member-rating {
+    margin-top: 20px;
+  }
   .profile-header {
     display: flex;
     justify-content: space-between;
@@ -1241,23 +1586,7 @@ onMounted(() => {
         font-size: 14px;
       }
     }
-    .header-right {
-      .rating-box {
-        text-align: right;
-        background: #f0f9eb;
-        padding: 10px 20px;
-        border-radius: 8px;
-        color: #67c23a;
-        .label {
-          font-size: 12px;
-          opacity: 0.8;
-        }
-        .val {
-          font-size: 24px;
-          font-weight: 800;
-        }
-      }
-    }
+
   }
 }
 

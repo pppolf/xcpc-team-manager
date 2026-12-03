@@ -31,7 +31,7 @@
 
         <el-menu-item index="/admin/stats">
           <el-icon><TrophyBase /></el-icon>
-          <span>CP Traker</span>
+          <span>CP Tracker</span>
         </el-menu-item>
 
         <el-sub-menu index="/admin/member">
@@ -58,43 +58,21 @@
           <span>训练管理</span>
         </el-menu-item>
 
-        <el-sub-menu index="/admin/contest">
-          <template #title>
-            <el-icon><Flag /></el-icon>
-            <span>比赛管理</span>
-          </template>
-          <el-menu-item index="/admin/contest/apply">奖项认定申请</el-menu-item>
-          <el-menu-item index="/admin/contest/manage" v-if="userStore.isAdmin"
-            >工单管理</el-menu-item
-          >
-          <el-menu-item index="/admin/contest/import" v-if="userStore.isAdmin"
-            >批量导入</el-menu-item
-          >
-        </el-sub-menu>
+        <el-menu-item v-if="userStore.userInfo && userStore.userInfo.role !== 'Teacher'" index="/admin/my-scores">
+          <el-icon><Document /></el-icon>
+          <span>我的成绩</span>
+        </el-menu-item>
+        <el-menu-item
+          v-if="userStore.isAdmin && userStore.userInfo?.status === 'Active'"
+          index="/admin/score-management"
+        >
+          <el-icon><List /></el-icon>
+          <span>成绩管理</span>
+        </el-menu-item>
 
-        <el-sub-menu index="/admin/notice">
-          <template #title>
-            <el-icon><Bell /></el-icon>
-            <span>公告中心</span>
-          </template>
-
-          <el-menu-item index="/admin/notice/list">公告列表</el-menu-item>
-
-          <el-menu-item index="/admin/notice/manage" v-if="userStore.isAdmin"
-            >公告管理</el-menu-item
-          >
-        </el-sub-menu>
-
-        <el-sub-menu index="/admin/honor">
-          <template #title>
-            <el-icon><Medal /></el-icon>
-            <span>喜报中心</span>
-          </template>
-
-          <el-menu-item index="/admin/honor/list">喜报列表</el-menu-item>
-
-          <el-menu-item index="/admin/honor/manage" v-if="userStore.isAdmin">喜报管理</el-menu-item>
-        </el-sub-menu>
+        <el-menu-item index="/admin/awards"
+          ><el-icon><Medal /></el-icon><span>官网认证荣誉</span></el-menu-item
+        >
 
         <el-menu-item index="/admin/rank">
           <el-icon><Histogram /></el-icon>
@@ -205,9 +183,9 @@
       </el-header>
 
       <el-main class="layout-main">
-        <router-view v-slot="{ Component }">
+        <router-view v-slot="{ Component, route: pageRoute }">
           <transition name="fade" mode="out-in">
-            <component :is="Component" />
+            <component :is="Component" :key="pageRoute.fullPath" />
           </transition>
         </router-view>
       </el-main>
@@ -228,10 +206,11 @@ import {
   Odometer,
   UserFilled,
   DataLine,
+  Document,
+  List,
   Bell,
   Medal,
   Histogram,
-  Flag,
   Setting,
   User,
   CaretBottom,
@@ -343,8 +322,7 @@ const handleLogout = () => {
     type: 'warning',
   }).then(() => {
     userStore.logout()
-    router.replace('/login')
-    ElMessage.success('已安全退出')
+    window.location.replace('/login')
   })
 }
 </script>

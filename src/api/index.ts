@@ -1,6 +1,14 @@
 // src/api/index.ts
 import http from '@/utils/http'
-import type { ActiveMemberExportRow, TrainingTeam, User, UserParams } from '@/types/user'
+import type {
+  ActiveMemberExportRow,
+  MemberWriteData,
+  OjInfo,
+  Status,
+  TrainingTeam,
+  User,
+  UserParams,
+} from '@/types/user'
 import type { CrawlerBatchResult, PageResult, ContestsParam, RefreshTarget } from '@/types/api' // 引入刚才定义的类型
 import type { LeaderboardResponse } from '@/types/rating'
 
@@ -12,22 +20,27 @@ export const getMembersApi = (params?: UserParams) => {
 
 // 2. 登录接口
 // 定义登录返回的数据结构 (包含 token)
-interface LoginResponse {
+export interface LoginResponse {
   user: User
   token: string
 }
 
-export const loginApi = (username: string, password: string = '123456') => {
-  return http.post<LoginResponse>('/users/login', { username, password })
+export const loginApi = (loginType: 'password' | 'code', account: string, credential: string) => {
+  return http.post<LoginResponse>('/users/login', { loginType, account, credential })
 }
 
+export const systemLoginApi = (username: string, password: string) =>
+  http.post<LoginResponse>('/users/system-login', { username, password })
+
+export const sendLoginCodeApi = (email: string) => http.post<void>('/users/send-code', { email })
+
 // 3. 新增成员
-export const addMemberApi = (user: User) => {
+export const addMemberApi = (user: MemberWriteData) => {
   return http.post<void>('/users', user)
 }
 
 // 4. 批量导入
-export const batchAddMembersApi = (users: User[]) => {
+export const batchAddMembersApi = (users: MemberWriteData[]) => {
   return http.post<void>('/users/batch', users)
 }
 
@@ -37,13 +50,31 @@ export const deleteMemberApi = (studentId: string) => {
 }
 
 // 6. 更新成员
-export const updateMemberApi = (id: string, user: Partial<User>) => {
+export const updateMemberApi = (id: string, user: Partial<MemberWriteData>) => {
   return http.put<User>(`/users/${id}`, user)
 }
 
 export const batchUpdateMemberTeamApi = (userIds: string[], trainingTeam: TrainingTeam) => {
   return http.put<void>('/users/batch/team', { userIds, trainingTeam })
 }
+
+export interface BatchMemberUpdateResult {
+  identifierType: 'studentId' | 'userId'
+  requestedCount: number
+  matchedCount: number
+  modifiedCount: number
+  unchangedCount: number
+  notFound: string[]
+  protected: string[]
+  changedDuringUpdateCount: number
+}
+
+export const batchUpdateMembersApi = (data: {
+  userIds?: string[]
+  studentIds?: string[]
+  status?: Status
+  trainingTeam?: TrainingTeam
+}) => http.put<BatchMemberUpdateResult>('/users/batch/membership', data)
 
 export const exportActiveMembersApi = () => {
   return http.get<ActiveMemberExportRow[]>('/users/export/active')
@@ -52,6 +83,17 @@ export const exportActiveMembersApi = () => {
 export const getUserProfileApi = () => {
   return http.get<User>('/users/profile')
 }
+
+interface OjBindingsResult {
+  ojInfo: OjInfo
+  associationOjSyncedAt: string | null
+}
+
+export const syncMyOjBindingsApi = () =>
+  http.post<OjBindingsResult>('/users/oj-bindings/sync')
+
+export const saveMyVjudgeApi = (vjudge: string) =>
+  http.put<OjBindingsResult>('/users/oj-bindings/vjudge', { vjudge })
 
 export const getUserDetailApi = (id: string) => {
   return http.get<User>(`/users/${id}`)
@@ -94,14 +136,17 @@ export const deleteContestRecordApi = (id: string) => {
 // 刷新刷题数
 export const refreshUserSolvedApi = (userId: string) => {
   // 返回结构对应后端 CrawlerController 的 result
-  return http.post<{ previous: number; current: number; increment: number; errors: string[] }>('/crawler/refresh', {
-    userId,
-  })
+  return http.post<{ previous: number; current: number; increment: number; errors: string[] }>(
+    '/crawler/refresh',
+    {
+      userId,
+    },
+  )
 }
 
-// 获取刷题总数并且刷新全队比赛Rating和赛季Rating
+// 刷新全队刷题数
 export const refreshAllMembersApi = () => {
-  return http.post<CrawlerBatchResult>('/crawler/refresh-all', {}) // 设置 2分钟超时
+  return http.post<CrawlerBatchResult>('/crawler/refresh-all', {}, { timeout: 0 })
 }
 
 // 获取刷新目标列表
@@ -115,12 +160,23 @@ export const getLeaderboardApi = (season?: string) => {
   return http.get<LeaderboardResponse>('/rating/leaderboard', { season })
 }
 
-// DashBoard API
-export const getDashboardStatsApi = () => {
-  return http.get<{
-    totalProblems: number
-    totalAwards: number
-    totalMembers: number
-    config: any
-  }>('/dashboard/stats')
+export interface DashboardStats {
+  totalMembers: number
+  activeMembers: number
+  retiredMembers: number
+  firstTeam: number
+  secondTeam: number
+  totalProblems: number
+  totalTrainings: number
+  currentSeason: string
+  recentTrainings: {
+    _id: string
+    title: string
+    platform: string
+    type: string
+    startTime: string
+    duration: number
+    problemCount: number
+  }[]
 }
+export const getDashboardStatsApi = () => http.get<DashboardStats>('/dashboard/stats')

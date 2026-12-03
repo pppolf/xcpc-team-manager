@@ -81,7 +81,7 @@
             </el-form-item>
           </el-col>
         </el-row>
-        <div class="form-tip">提示: XCPC 类比赛和训练营需要根据排名计算积分。</div>
+        <div class="form-tip">XCPC 类比赛和训练营请填写排名与总参赛数。</div>
       </div>
 
       <div class="form-actions">
@@ -275,7 +275,7 @@ const submitForm = async () => {
           totalParticipants: showRankFields.value ? form.totalParticipants : undefined,
         })
 
-        ElMessage.success('录入成功, Rating 已更新')
+        ElMessage.success('比赛记录已保存')
         emit('success')
         resetForm()
       } catch (e) {

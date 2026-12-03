@@ -17,11 +17,10 @@ export interface OjInfo {
   vjudge?: string
 }
 
-export interface ratingInfo {
-  contest?: number
-  problem?: number
-  legacy?: number
-  activeCoefficient: number
+export interface RatingInfo {
+  website: number | null
+  cwnuoj: number | null
+  syncedAt?: string | null
 }
 
 export interface ojStats {
@@ -51,20 +50,30 @@ export interface User {
   role: Role // 必填
   status: Status // 必填
   trainingTeam?: TrainingTeam
+  associationIdentity?: {
+    userId: string
+    account: string
+    studentId: string
+    verifiedAt: string
+  }
 
   // 以下新增时不需要填，有默认值
   avatar: string
   ojInfo: OjInfo
+  associationOjSyncedAt?: string | null
   problemNumber: number
   rating: number
-  ratingInfo?: ratingInfo
+  ratingInfo?: RatingInfo
   lastMonthSolved?: number
   createdAt?: string
   ojState?: ojStats
 }
 
+export type MemberWriteData = Omit<User, 'ojInfo' | 'associationIdentity' | 'associationOjSyncedAt' | 'rating' | 'ratingInfo'>
+
 // 定义查询参数接口
 export interface UserParams {
+  account?: string
   page?: number
   pageSize?: number
   realName?: string

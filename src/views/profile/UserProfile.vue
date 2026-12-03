@@ -2,7 +2,7 @@
   <div class="profile-container">
     <el-row :gutter="24">
       <el-col :xs="24" :sm="24" :md="10" :lg="10">
-        <el-card shadow="hover" ref="leftCardRef" class="profile-card sidebar-card">
+        <el-card shadow="hover" class="profile-card sidebar-card">
           <template #header>
             <div class="card-header">
               <span class="header-title">👤 个人档案</span>
@@ -36,8 +36,22 @@
 
           <div class="info-section">
             <el-descriptions title="账号信息" :column="1" border class="custom-descriptions">
-              <el-descriptions-item label="登录账号">
+              <el-descriptions-item label="系统内账号">
                 {{ userInfo.username }}
+              </el-descriptions-item>
+              <el-descriptions-item label="协会官网账号">
+                {{
+                  userInfo.associationIdentity?.studentId === userInfo.studentId
+                    ? userInfo.associationIdentity?.account
+                    : '尚未绑定，请使用官网账号重新登录'
+                }}
+              </el-descriptions-item>
+              <el-descriptions-item label="协会官网用户 ID">
+                {{
+                  userInfo.associationIdentity?.studentId === userInfo.studentId
+                    ? userInfo.associationIdentity?.userId
+                    : '未绑定'
+                }}
               </el-descriptions-item>
               <el-descriptions-item label="系统角色">
                 <el-tag size="small" :type="getRoleType(userInfo.role)" effect="light" round>
@@ -45,7 +59,12 @@
                 </el-tag>
               </el-descriptions-item>
               <el-descriptions-item label="所在队伍">
-                <el-tag size="small" :type="getTrainingTeamType(userInfo.trainingTeam)" effect="plain" round>
+                <el-tag
+                  size="small"
+                  :type="getTrainingTeamType(userInfo.trainingTeam)"
+                  effect="plain"
+                  round
+                >
                   {{ formatTrainingTeam(userInfo.trainingTeam) }}
                 </el-tag>
               </el-descriptions-item>
@@ -63,6 +82,8 @@
                 <el-tag size="small" type="danger" effect="dark" v-else>⭐ 已退役</el-tag>
               </el-descriptions-item>
             </el-descriptions>
+
+            <div v-if="userInfo.role !== 'Teacher'" class="mt-4"><MemberRating :user="userInfo" /></div>
 
             <el-descriptions title="档案资料" :column="1" border class="custom-descriptions mt-4">
               <el-descriptions-item label="真实姓名">
@@ -98,31 +119,75 @@
               </el-descriptions-item>
             </el-descriptions>
 
-            <el-descriptions title="OJ 绑定" :column="1" border class="custom-descriptions mt-4">
+            <el-descriptions title="OJ 账号绑定" :column="1" border class="custom-descriptions mt-4">
               <el-descriptions-item label="CodeForces">
-                {{ userInfo.ojInfo.cf || '未绑定' }}
+                {{ userInfo.ojInfo?.cf || '未绑定' }}
               </el-descriptions-item>
 
               <el-descriptions-item label="AtCoder">
-                {{ userInfo.ojInfo.at || '未绑定' }}
+                {{ userInfo.ojInfo?.at || '未绑定' }}
               </el-descriptions-item>
 
               <el-descriptions-item label="牛客">
-                {{ userInfo.ojInfo.nc || '未绑定' }}
+                {{ userInfo.ojInfo?.nc || '未绑定' }}
               </el-descriptions-item>
 
               <el-descriptions-item label="洛谷">
-                {{ userInfo.ojInfo.lg || '未绑定' }}
+                {{ userInfo.ojInfo?.lg || '未绑定' }}
               </el-descriptions-item>
 
-              <el-descriptions-item label="学校OJ">
-                {{ userInfo.ojInfo.cwnuoj || '未绑定' }}
+              <el-descriptions-item label="学校 OJ">
+                {{ userInfo.ojInfo?.cwnuoj || '未绑定' }}
               </el-descriptions-item>
-
-              <el-descriptions-item label="vjudge">
-                {{ userInfo.ojInfo.vjudge || '未绑定' }}
+              <el-descriptions-item label="VJudge">
+                <form class="vjudge-form" @submit.prevent="saveVjudge">
+                  <el-input
+                    v-model="vjudgeDraft"
+                    aria-label="VJudge 用户名"
+                    placeholder="VJudge 用户名"
+                    :maxlength="128"
+                    :disabled="ojAction === 'vjudge'"
+                    clearable
+                  />
+                  <el-button
+                    native-type="submit"
+                    type="primary"
+                    :disabled="!canSaveVjudge || Boolean(ojAction)"
+                    :loading="ojAction === 'vjudge'"
+                  >
+                    保存
+                  </el-button>
+                </form>
               </el-descriptions-item>
             </el-descriptions>
+
+            <div class="oj-sync">
+              <p>在协会官网个人主页的「编辑资料 → 账号绑定」维护其他 OJ 账号，管理系统每天自动同步。</p>
+              <p v-if="websiteProfileUrl">
+                上次同步 {{ formatTime(userInfo.associationOjSyncedAt || undefined) || '尚未同步' }}
+              </p>
+              <p v-else>请先使用协会官网账号登录管理系统。</p>
+              <div class="oj-actions">
+                <el-link
+                  type="primary"
+                  :href="websiteProfileUrl || websiteBase"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  前往协会官网设置
+                </el-link>
+                <el-button
+                  type="primary"
+                  plain
+                  size="small"
+                  :disabled="!websiteProfileUrl || Boolean(ojAction)"
+                  :loading="ojAction === 'sync'"
+                  @click="syncOjBindings"
+                >
+                  同步官网绑定
+                </el-button>
+              </div>
+            </div>
 
             <div class="footer-tip">
               <el-icon><InfoFilled /></el-icon>
@@ -133,93 +198,9 @@
       </el-col>
 
       <el-col :xs="24" :sm="24" :md="14" :lg="14">
-        <el-card shadow="hover" :style="rightCardStyle" class="profile-card honor-card">
-          <template #header>
-            <div class="card-header flex-between">
-              <div class="header-left">
-                <span class="header-title">🏆 竞赛生涯履历</span>
-              </div>
-              <div class="header-right">
-                <div class="score-badge-container">
-                  <span class="label">总积分</span>
-                  <span class="value">{{ totalScore }}</span>
-                </div>
-                <span class="sub-text">有效场次: {{ tableData.length }}</span>
-              </div>
-            </div>
-          </template>
-
-          <el-scrollbar class="full-height-scroll">
-            <div v-if="loading" class="loading-box">
-              <el-skeleton :rows="5" animated />
-            </div>
-
-            <div v-else-if="tableData.length === 0" class="empty-box">
-              <el-empty description="暂无比赛记录，加油冲刺吧！" />
-            </div>
-
-            <el-timeline v-else class="honor-timeline">
-              <el-timeline-item
-                v-for="(item, index) in tableData"
-                :key="index"
-                :timestamp="item.season + ' 赛季'"
-                placement="top"
-                :type="getTimelineColor(item.awardLevel, item.type)"
-                :hollow="index !== 0"
-                class="animate-item"
-                :style="{ animationDelay: `${index * 0.05}s` }"
-              >
-                <el-card shadow="never" class="timeline-content-card">
-                  <div class="timeline-header">
-                    <span class="contest-name">{{ item.name }}</span>
-                    <span class="score-badge">+{{ item.rawScore }} 分</span>
-                  </div>
-
-                  <div class="timeline-body">
-                    <div class="detail-row">
-                      <el-tag
-                        size="small"
-                        :type="item.type.includes('XCPC') ? 'warning' : 'success'"
-                        effect="plain"
-                        class="mr-2"
-                      >
-                        {{ formatContestType(item.type) }}
-                      </el-tag>
-                      <span class="date-text">认定时间：{{ formatDate(item.contestDate) }}</span>
-                    </div>
-
-                    <div class="award-box" v-if="item.awardLevel">
-                      <el-icon :color="getAwardColorStr(item.awardLevel)" size="18" class="mr-1">
-                        <Trophy />
-                      </el-icon>
-                      <span :class="['award-text', getAwardClass(item.awardLevel)]">
-                        {{ formatAwardLevel(item.awardLevel) }}
-                      </span>
-                    </div>
-
-                    <div v-else-if="item.rank > 0" class="rank-box" :class="getXcpcRankClass(item)">
-                      <el-icon
-                        v-if="item.rank / item.totalParticipants <= 0.6"
-                        :size="20"
-                        :color="getMedalColor(item.rank)"
-                      >
-                        <Medal />
-                      </el-icon>
-                      <el-icon v-else :size="20" color="#909399">
-                        <Trophy />
-                      </el-icon>
-
-                      <span class="rank-label">Rank</span>
-                      <span class="rank-value">{{ item.rank }}</span>
-                      <span class="total-text" v-if="item.totalParticipants">
-                        / {{ item.totalParticipants }}
-                      </span>
-                    </div>
-                  </div>
-                </el-card>
-              </el-timeline-item>
-            </el-timeline>
-          </el-scrollbar>
+        <el-card shadow="hover" class="profile-card">
+          <template #header><span class="header-title">🏆 协会官网认证荣誉</span></template>
+          <AssociationHonors :user-id="userStore.userInfo?._id" />
         </el-card>
       </el-col>
     </el-row>
@@ -227,28 +208,58 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
-import { Plus, Loading, InfoFilled, Trophy, Flag, Medal } from '@element-plus/icons-vue' // 引入图标
+import { ref, computed, watch } from 'vue'
+import { Plus, Loading, InfoFilled } from '@element-plus/icons-vue' // 引入图标
 import { ElMessage, type UploadRequestOptions, type UploadProps } from 'element-plus'
 import { useUserStore } from '@/stores/user'
-import { uploadAvatarApi } from '@/api/index'
+import { saveMyVjudgeApi, syncMyOjBindingsApi, uploadAvatarApi } from '@/api/index'
 import type { User } from '@/types/user'
-import { getUserContestsApi, type ContestRecord } from '@/api/contest'
-import { formatDate } from '@/utils/helps'
+import AssociationHonors from '@/components/AssociationHonors.vue'
+import MemberRating from '@/components/MemberRating.vue'
+import { formatDate, formatTime } from '@/utils/helps'
 
 const userStore = useUserStore()
 const loading = ref(false)
 
 // 方便模板读取用户信息
 const userInfo = computed(() => userStore.userInfo || ({} as User))
-const tableData = ref<ContestRecord[]>([])
-const leftCardRef = ref() // 绑定左侧卡片 DOM
-const rightCardStyle = ref({}) // 控制右侧高度
-
-const totalScore = computed(() => {
-  const sum = tableData.value.reduce((acc, cur) => acc + (cur.rawScore || 0), 0)
-  return parseFloat(sum.toFixed(2))
+const websiteBase = 'https://www.cwnupaa.com'
+const websiteProfileUrl = computed(() => {
+  const identity = userInfo.value.associationIdentity
+  return identity?.userId && identity.studentId === userInfo.value.studentId
+    ? `${websiteBase}/profile/${encodeURIComponent(identity.userId)}`
+    : ''
 })
+const ojAction = ref<'sync' | 'vjudge' | null>(null)
+const savedVjudge = computed(() => userInfo.value.ojInfo?.vjudge || '')
+const vjudgeDraft = ref('')
+watch(savedVjudge, (vjudge) => (vjudgeDraft.value = vjudge), { immediate: true })
+const canSaveVjudge = computed(
+  () => Boolean(userStore.userInfo) && vjudgeDraft.value.trim() !== savedVjudge.value,
+)
+
+const updateOjBindings = async (action: 'sync' | 'vjudge') => {
+  if (ojAction.value) return
+  ojAction.value = action
+  try {
+    const bindings = await (action === 'sync'
+      ? syncMyOjBindingsApi()
+      : saveMyVjudgeApi(vjudgeDraft.value.trim()))
+    if (userStore.userInfo) userStore.setUser({ ...userStore.userInfo, ...bindings })
+    ElMessage.success(action === 'sync' ? '官网 OJ 绑定已同步' : 'VJudge 用户名已保存')
+  } catch {
+    // API errors are displayed by the shared client.
+  } finally {
+    ojAction.value = null
+  }
+}
+
+const syncOjBindings = () => {
+  if (websiteProfileUrl.value) void updateOjBindings('sync')
+}
+const saveVjudge = () => {
+  if (canSaveVjudge.value) void updateOjBindings('vjudge')
+}
 
 // 计算头像地址
 const avatarUrl = computed(() => {
@@ -258,19 +269,6 @@ const avatarUrl = computed(() => {
 })
 
 // --- 辅助展示函数 ---
-
-const syncHeight = () => {
-  if (!leftCardRef.value?.$el) return
-
-  // 1. 如果是手机端 (<992px)，取消高度限制，变成自然高度
-  if (window.innerWidth < 992) {
-    rightCardStyle.value = { height: 'auto' }
-  } else {
-    // 2. 电脑端：获取左侧高度，强制赋值给右侧
-    const leftHeight = leftCardRef.value.$el.offsetHeight
-    rightCardStyle.value = { height: `${leftHeight}px` }
-  }
-}
 
 // 角色转中文
 const formatRole = (role: string) => {
@@ -331,143 +329,13 @@ const handleUpload = async (options: UploadRequestOptions) => {
   try {
     const updatedUser = await uploadAvatarApi(options.file)
     ElMessage.success('头像修改成功')
-    userStore.setUser(updatedUser)
+    if (userStore.userInfo) userStore.setUser({ ...userStore.userInfo, avatar: updatedUser.avatar })
   } catch (error) {
     console.error(error)
   } finally {
     loading.value = false
   }
 }
-
-const fetchMyContests = async () => {
-  const myId = userStore.userInfo?._id
-  if (!myId) return
-
-  loading.value = true
-  try {
-    const res = await getUserContestsApi(myId)
-    // 按时间倒序排列 (最新的在上面)
-    tableData.value = res
-  } catch (error) {
-    console.error(error)
-  } finally {
-    loading.value = false
-  }
-}
-
-// --- 格式化工具 ---
-const contestTypeMap: Record<string, string> = {
-  XCPC_FINAL: 'XCPC 决赛',
-  XCPC_REGIONAL: 'XCPC 区域赛',
-  XCPC_NET: 'XCPC 网络赛',
-  XCPC_INVITATIONAL: 'XCPC 邀请赛',
-  XCPC_PROVINCIAL: 'XCPC 省赛',
-  XCPC_CAMPUS: 'XCPC 校赛',
-  XCPC_TRAINING: 'XCPC (院赛、训练赛)',
-  CAMP_NOWCODER_WINTER: '牛客寒假训练营(个人)',
-  CAMP_NOWCODER_SUMMER: '牛客暑假多校训练营(组队)',
-  CAMP_HDU_SPRING: '杭电春季训练营(个人)',
-  CAMP_HDU_SUMMER: '杭电暑假多校训练营(组队)',
-  LANQIAO: '蓝桥杯',
-  GPLT: '天梯赛',
-  ASTAR: '百度之星',
-  PAT: 'PAT等级认证',
-  NCCCU: '计算机能力挑战赛',
-}
-const formatContestType = (type: string) => contestTypeMap[type] || type
-
-const awardMap: Record<string, string> = {
-  NAT_1: '国家级一等奖',
-  NAT_2: '国家级二等奖',
-  NAT_3: '国家级三等奖',
-  PROV_1: '省级一等奖',
-  PROV_2: '省级二等奖',
-  PROV_3: '省级三等奖',
-  GOLD: '金奖',
-  SILVER: '银奖',
-  BRONZE: '铜奖',
-}
-
-const pta: Record<string, string> = {
-  TOP: '顶级',
-  ADV: '甲级',
-  BAS: '乙级',
-}
-const formatAwardLevel = (level: string) => awardMap[level] || pta[level] || level
-
-const getTimelineColor = (level?: string, type?: string) => {
-  if (level) {
-    if (level.includes('NAT_1') || level.includes('GOLD')) return 'warning'
-    if (level.includes('NAT_2') || level.includes('SILVER')) return 'primary'
-    if (level.includes('NAT_3') || level.includes('BRONZE')) return 'danger'
-    return 'success'
-  }
-
-  // 2. 🟢 新增：如果是 XCPC 系列比赛 (且没填具体的金银铜)，给蓝色圆点
-  if (type && type.startsWith('XCPC')) {
-    return 'primary'
-  }
-
-  // 3. 其他情况灰色
-  return 'info'
-}
-
-const getAwardColorStr = (level: string) => {
-  if (level.includes('NAT_1') || level.includes('GOLD')) return '#f59e0b'
-  if (level.includes('NAT_2') || level.includes('SILVER')) return '#9ca3af'
-  if (level.includes('NAT_3') || level.includes('BRONZE')) return '#b45309'
-  return '#3b82f6'
-}
-
-const getAwardClass = (level: string) => {
-  if (level.includes('NAT_1') || level.includes('GOLD')) return 'text-gold'
-  if (level.includes('NAT_2') || level.includes('SILVER')) return 'text-silver'
-  if (level.includes('NAT_3') || level.includes('BRONZE')) return 'text-bronze'
-  return ''
-}
-
-const getMedalColor = (rank: number) => {
-  if (rank <= 0.1) return '#f59e0b' // 前 10%
-  if (rank <= 0.3) return '#a1a1aa' // 前 10%-30%
-  if (rank <= 0.6) return '#d97706' // 前 30%-60%
-  return '#909399' // 剩下
-}
-
-// 🟢 新增：根据排名比例返回对应的样式类名
-const getXcpcRankClass = (item: ContestRecord) => {
-  // 1. 如果不是 XCPC 或者是奖项类型(有awardLevel)，不走这个逻辑
-  if ((!item.type.startsWith('XCPC') && !item.type.includes('CAMP')) || item.awardLevel) {
-    return ''
-  }
-
-  // 2. 如果没有总人数，无法计算比例，默认显示普通样式
-  if (!item.totalParticipants || item.totalParticipants <= 0) {
-    return 'rank-iron'
-  }
-
-  const ratio = item.rank / item.totalParticipants
-
-  // 3. 按比例划分 (金/银/铜/铁)
-  if (ratio <= 0.1) return 'rank-gold' // 前 10%
-  if (ratio <= 0.3) return 'rank-silver' // 前 10%-30%
-  if (ratio <= 0.6) return 'rank-bronze' // 前 30%-60%
-  return 'rank-iron' // 剩下
-}
-
-onMounted(() => {
-  fetchMyContests()
-
-  // 等待页面渲染完，计算一次高度
-  nextTick(() => {
-    syncHeight()
-  })
-
-  // 监听窗口缩放 (处理文字换行导致的高度变化)
-  window.addEventListener('resize', syncHeight)
-})
-onUnmounted(() => {
-  window.removeEventListener('resize', syncHeight)
-})
 </script>
 
 <style scoped lang="scss">
@@ -634,6 +502,29 @@ onUnmounted(() => {
 .mono-text {
   font-family: 'Roboto Mono', monospace;
   letter-spacing: 0.5px;
+}
+
+.oj-sync {
+  margin-top: 12px;
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+
+  p {
+    margin: 0 0 6px;
+  }
+}
+
+.oj-actions,
+.vjudge-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.vjudge-form .el-input {
+  flex: 1 1 110px;
+  width: auto;
 }
 
 .footer-tip {

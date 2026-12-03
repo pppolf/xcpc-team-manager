@@ -1,8 +1,31 @@
 <template>
-  <RouterView />
+  <RouterView v-slot="{ Component, route }">
+    <component
+      :is="Component"
+      v-if="!route.meta.requiresAuth || (userStore.token && userStore.userInfo)"
+      :key="route.meta.requiresAuth ? `session-${sessionVersion}` : route.path"
+    />
+    <div v-else class="session-loading">正在恢复登录状态…</div>
+  </RouterView>
 </template>
 
+<script setup lang="ts">
+import { useUserStore } from '@/stores/user'
+import { sessionVersion } from '@/utils/session'
+const userStore = useUserStore()
+</script>
+
 <style>
+.session-restoring #app {
+  visibility: hidden;
+}
+.session-loading {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  color: #697586;
+  font-size: 14px;
+}
 /* 全局样式重置 */
 html,
 body,

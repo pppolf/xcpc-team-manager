@@ -2,14 +2,12 @@
   <div class="stats-container" v-loading="loading">
     <div class="header-actions">
       <div class="header-main">
-        <div class="page-title">CP Traker —— 算法竞赛解题数据统计</div>
-        <div v-if="viewingUserLabel" class="viewer-subtitle">
-          当前查看：{{ viewingUserLabel }}
-        </div>
+        <div class="page-title">CP Tracker —— 算法竞赛解题数据统计</div>
+        <div v-if="viewingUserLabel" class="viewer-subtitle">当前查看：{{ viewingUserLabel }}</div>
       </div>
       <div class="header-tools">
         <el-select
-          v-if="userStore.isAdmin"
+          v-if="canViewMembers"
           v-model="viewingUserId"
           filterable
           remote
@@ -20,7 +18,6 @@
           placeholder="切换成员"
           class="member-switcher"
           @change="handleViewingUserChange"
-          @clear="handleViewingUserClear"
         >
           <el-option
             v-for="member in memberOptions"
@@ -29,472 +26,417 @@
             :value="member._id || ''"
           />
         </el-select>
-        <el-tooltip
-          :disabled="canSyncViewingUser"
-          content="观察其他成员时不能同步 OJ 数据，请切回自己的页面同步"
-          placement="bottom"
+        <el-link
+          v-if="viewingAnotherMember && profileUrl"
+          :href="profileUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          type="primary"
         >
-          <span class="sync-btn-wrapper">
-            <el-button
-              type="primary"
-              color="#626aef"
-              class="sync-btn"
-              :disabled="!canSyncViewingUser"
-              @click="openSyncDialog"
-            >
-              <el-icon class="mr-2"><Refresh /></el-icon> 同步 OJ 数据
-            </el-button>
-          </span>
-        </el-tooltip>
+          官网个人主页
+        </el-link>
+        <el-link
+          v-else-if="!viewingAnotherMember"
+          :href="trackerUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          type="primary"
+        >
+          前往官网管理同步
+        </el-link>
+        <el-button type="primary" :icon="Refresh" :loading="loading" @click="loadData">
+          刷新官网数据
+        </el-button>
       </div>
     </div>
 
-    <el-row :gutter="24" class="mb-6">
-      <el-col
-        :xs="24"
-        :sm="12"
-        :md="6"
-        v-for="(item, index) in statsCards"
-        :key="index"
-        class="responsive-col"
-      >
-        <el-card shadow="hover" class="stat-card">
-          <div class="stat-icon-wrapper" :class="item.colorClass">
-            <el-icon :size="24"><component :is="item.icon" /></el-icon>
-          </div>
-          <div class="stat-info">
-            <div class="stat-value">
-              <count-up
-                :end-val="item.value"
-                :duration="2.5"
-                :options="{ separator: ',' }"
-              ></count-up>
+    <el-alert v-if="chartError" type="warning" :title="chartError" :closable="false" show-icon />
+    <el-empty v-else-if="linked === false" description="尚未绑定协会官网账号">
+      <p>使用协会官网账号登录管理系统后，即可读取该账号的 CP Tracker 数据。</p>
+    </el-empty>
+    <template v-else-if="linked">
+      <el-row :gutter="24" class="mb-6">
+        <el-col
+          :xs="24"
+          :sm="12"
+          :md="6"
+          v-for="(item, index) in statsCards"
+          :key="index"
+          class="responsive-col"
+        >
+          <el-card shadow="hover" class="stat-card">
+            <div class="stat-icon-wrapper" :class="item.colorClass">
+              <el-icon :size="24"><component :is="item.icon" /></el-icon>
             </div>
-            <div class="stat-label">{{ item.label }}</div>
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
-
-    <div class="charts-section mb-6">
-      <div class="section-header">
-        <div class="section-title">图表总览</div>
-
-        <div class="time-filter">
-          <span
-            v-for="p in ['7d', '30d', '1y']"
-            :key="p"
-            class="filter-btn"
-            :class="timePeriod === p ? 'active' : ''"
-            @click="changePeriod(p)"
-          >
-            {{ p.toUpperCase() }}
-          </span>
-        </div>
-      </div>
-
-      <el-row :gutter="20">
-        <el-col :xs="24" :sm="24" :md="8" class="responsive-col">
-          <el-card shadow="hover" class="chart-card">
-            <div class="chart-title">按难度解决题目计数</div>
-            <div ref="barChartRef" class="chart-box"></div>
-          </el-card>
-        </el-col>
-
-        <el-col :xs="24" :sm="24" :md="8" class="responsive-col">
-          <el-card shadow="hover" class="chart-card">
-            <div class="chart-title">解决题目难度计数</div>
-            <div ref="pieChartRef" class="chart-box"></div>
-          </el-card>
-        </el-col>
-
-        <el-col :xs="24" :sm="24" :md="8" class="responsive-col">
-          <el-card shadow="hover" class="chart-card">
-            <div class="chart-title">
-              {{ timePeriod === '1y' ? '每月解题数' : '每日解题数' }}
+            <div class="stat-info">
+              <div class="stat-value">
+                <count-up
+                  :end-val="item.value"
+                  :duration="2.5"
+                  :options="{ separator: ',' }"
+                ></count-up>
+              </div>
+              <div class="stat-label">{{ item.label }}</div>
             </div>
-            <div ref="activityChartRef" class="chart-box"></div>
           </el-card>
         </el-col>
       </el-row>
-    </div>
 
-    <el-row :gutter="20" class="mb-6">
-      <el-col :xs="24" :md="12" class="responsive-col">
-        <el-card shadow="hover" class="heatmap-card">
-          <div class="chart-header flex justify-between">
-            <span class="chart-title">每日解题数</span>
-            <el-select
-              v-model="currentYear"
-              size="small"
-              style="width: 80px"
-              @change="refreshHeatmapsOnly"
-            >
-              <el-option v-for="y in availableYears" :key="y" :label="y" :value="y" />
-            </el-select>
-          </div>
-          <div class="heatmap-scroll-container">
-            <div ref="heatmapCountRef" class="chart-box-wide"></div>
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :xs="24" :md="12" class="responsive-col">
-        <el-card shadow="hover" class="heatmap-card">
-          <div class="chart-header flex justify-between">
-            <span class="chart-title">每日解题最大难度</span>
-            <el-select
-              v-model="currentYear"
-              size="small"
-              style="width: 80px"
-              @change="refreshHeatmapsOnly"
-            >
-              <el-option v-for="y in availableYears" :key="y" :label="y" :value="y" />
-            </el-select>
-          </div>
-          <div class="heatmap-scroll-container">
-            <div ref="heatmapDiffRef" class="chart-box-wide"></div>
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
-    <div class="section-header">
-      <div class="section-title">表格总览</div>
-    </div>
-    <el-card shadow="hover" class="table-card mt-8 border-0 rounded-lg">
-      <div class="filter-header mb-4 flex items-center justify-between flex-wrap gap-3">
-        <div class="filter-group flex items-center gap-2 flex-1 flex-wrap">
-          <el-popover
-            placement="bottom-start"
-            width="200"
-            trigger="click"
-            popper-class="filter-popover"
-          >
-            <template #reference>
-              <div class="filter-btn-trigger">
-                <span class="text-gray-500 mr-1">来源筛选:</span>
-                <span class="font-medium text-gray-700 truncate max-w-20">
-                  {{
-                    queryParams.sources.length ? queryParams.sources.length + ' selected' : 'All'
-                  }}
-                </span>
-                <el-icon class="ml-2 text-gray-400"><ArrowDown /></el-icon>
-              </div>
-            </template>
-            <div class="p-2">
-              <el-checkbox-group v-model="queryParams.sources" class="flex flex-col gap-1">
-                <el-checkbox
-                  v-for="p in ['CodeForces', 'AtCoder', 'Luogu', 'NowCoder']"
-                  :key="p"
-                  :label="p"
-                  size="small"
-                />
-              </el-checkbox-group>
-            </div>
-          </el-popover>
+      <div class="charts-section mb-6">
+        <div class="section-header">
+          <div class="section-title">图表总览</div>
 
-          <el-popover
-            placement="bottom-start"
-            width="240"
-            trigger="click"
-            popper-class="filter-popover"
-          >
-            <template #reference>
-              <div class="filter-btn-trigger">
-                <span class="text-gray-500 mr-1">难度筛选:</span>
-                <span class="font-medium text-gray-700">
-                  {{
-                    queryParams.minDiff || queryParams.maxDiff
-                      ? `${queryParams.minDiff || 0}-${queryParams.maxDiff || '∞'}`
-                      : 'All'
-                  }}
-                </span>
-                <el-icon class="ml-2 text-gray-400"><ArrowDown /></el-icon>
-              </div>
-            </template>
-            <div class="p-3">
-              <div class="flex items-center gap-2 mb-2">
-                <el-input-number
-                  v-model="queryParams.minDiff"
-                  :controls="false"
-                  placeholder="0"
-                  size="small"
-                  class="w-full"
-                />
-                <span class="text-gray-300">-</span>
-                <el-input-number
-                  v-model="queryParams.maxDiff"
-                  :controls="false"
-                  placeholder="Max"
-                  size="small"
-                  class="w-full"
-                />
-              </div>
-            </div>
-          </el-popover>
-
-          <el-input
-            v-model="queryParams.problemId"
-            placeholder="题目ID"
-            class="filter-input w-36"
-            clearable
-            @keyup.enter="handleFilter"
-          />
-
-          <el-input
-            v-model="queryParams.title"
-            placeholder="题目名称"
-            class="filter-input w-60"
-            clearable
-            @keyup.enter="handleFilter"
-          />
-
-          <el-input
-            v-model="queryParams.tags"
-            placeholder="标签"
-            class="filter-input w-36"
-            clearable
-            @keyup.enter="handleFilter"
-          />
-
-          <el-date-picker
-            v-model="queryParams.dateRange"
-            type="daterange"
-            range-separator="-"
-            start-placeholder="开始时间"
-            end-placeholder="结束时间"
-            size="default"
-            class="filter-date w-60"
-            :prefix-icon="Calendar"
-            @change="handleFilter"
-          />
-        </div>
-
-        <div class="filter-actions flex items-center gap-2">
-          <el-button type="primary" :icon="Search" @click="handleFilter">查询</el-button>
-          <el-button :icon="Refresh" @click="resetFilter">重置</el-button>
-        </div>
-      </div>
-
-      <el-table
-        :data="tableData"
-        style="width: 100%"
-        class="custom-table"
-        :header-cell-style="{
-          background: '#f9fafb',
-          color: '#4b5563',
-          fontWeight: '600',
-          fontSize: '12px',
-          borderBottom: '1px solid #e5e7eb',
-        }"
-        v-loading="tableLoading"
-      >
-        <el-table-column label="题目来源" width="130">
-          <template #default="{ row }">
-            <el-tag
-              :type="getPlatformTagType(row.platform)"
-              effect="light"
-              size="small"
-              round
-              class="font-medium"
-            >
-              {{ row.platform }}
-            </el-tag>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="题目ID" width="140">
-          <template #default="{ row }">
-            <a
-              :href="row.link"
-              target="_blank"
-              class="problem-link text-gray-700 hover:text-primary font-mono font-bold"
-            >
-              {{ (row.problemId || row.remoteId).toUpperCase() }}
-            </a>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="题目名称" min-width="220" show-overflow-tooltip>
-          <template #default="{ row }">
-            <span style="font-family: 'Fira Code'" class="text-gray-900 font-medium">{{
-              row.title
-            }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="题目难度" width="120" align="center" sortable>
-          <template #default="{ row }">
-            <el-tag
-              v-if="row.difficulty && row.difficulty !== 'N/A'"
-              effect="dark"
-              :color="getDifficultyColor(row.difficulty)"
-              :style="{
-                color: getTextColor(row.difficulty),
-                borderColor: getDifficultyColor(row.difficulty),
-                fontWeight: 'bold',
-                minWidth: '48px',
-              }"
-              class="border-0"
-            >
-              {{ row.difficulty }}
-            </el-tag>
-
-            <el-tag
-              v-else
-              :color="COLORS['0']"
-              effect="dark"
-              style="color: #fff; border: none; min-width: 48px"
-            >
-              N/A
-            </el-tag>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="标签" min-width="150">
-          <template #default="{ row }">
-            <div v-if="row.tags && row.tags.length" class="flex gap-1 flex-wrap">
-              <el-tag
-                v-for="t in row.tags"
-                :key="t"
-                type="info"
-                size="small"
-                effect="light"
-                class="bg-gray-50 border-gray-200 text-gray-500"
-                style="margin-right: 5px"
-                >{{ t }}</el-tag
-              >
-            </div>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="AC 时间" width="200" align="right">
-          <template #default="{ row }">
+          <div class="time-filter">
             <span
-              style="font-family: 'Fira Code'; font-size: 12px"
-              class="text-gray-500 text-xs font-mono"
-              >{{ formatTime(row.solveTime) }}</span
+              v-for="p in ['7d', '30d', '1y']"
+              :key="p"
+              class="filter-btn"
+              :class="timePeriod === p ? 'active' : ''"
+              @click="changePeriod(p)"
             >
-          </template>
-        </el-table-column>
-      </el-table>
-
-      <div class="flex justify-between items-center mt-4 px-1 py-2 border-t border-gray-100">
-        <span
-          style="font-family: 'Fira Code'; font-size: 15px"
-          class="text-gray-500 text-xs font-medium"
-          >{{ total }} problem(s)</span
-        >
-        <el-pagination
-          v-model:current-page="queryParams.page"
-          v-model:page-size="queryParams.size"
-          :total="total"
-          :page-sizes="[10, 20, 50, 100]"
-          layout="sizes, prev, pager, next"
-          background
-          size="small"
-          @size-change="loadTable"
-          @current-change="loadTable"
-        />
-      </div>
-    </el-card>
-
-    <el-dialog v-model="syncDialogVisible" title="同步数据源" width="480px" align-center>
-      <div class="dialog-body">
-        <p class="dialog-tip">请选择需要更新数据的 OJ 平台：</p>
-        <div class="platform-selector">
-          <el-checkbox
-            v-model="checkAll"
-            :indeterminate="isIndeterminate"
-            :disabled="availablePlatformsCount === 0"
-            @change="handleCheckAllChange"
-            class="check-all-btn"
-          >
-            全选所有可用平台
-          </el-checkbox>
-          <el-divider class="my-2" />
-          <el-checkbox-group v-model="selectedPlatforms" @change="handleCheckedPlatformsChange">
-            <div class="platform-grid">
-              <el-checkbox
-                v-for="platform in platforms"
-                :key="platform.key"
-                :label="platform.key"
-                border
-                :disabled="!userOjInfo[platform.prop as keyof OJInfo]"
-              >
-                {{ platform.name }}
-                <span class="handle-tag" v-if="userOjInfo[platform.prop as keyof OJInfo]">
-                  ({{ userOjInfo[platform.prop as keyof OJInfo] }})
-                </span>
-                <span class="handle-missing" v-else>(未绑定)</span>
-              </el-checkbox>
-            </div>
-          </el-checkbox-group>
+              {{ p.toUpperCase() }}
+            </span>
+          </div>
         </div>
-        <transition name="el-fade-in">
-          <div v-if="selectedPlatforms.includes('Luogu')" class="luogu-cookie-box">
-            <div class="cookie-label">
-              <span>洛谷 __client_id</span>
-              <el-tooltip
-                content="必填。请在浏览器 F12 -> Application -> Cookies 中获取"
-                placement="top"
+
+        <el-row :gutter="20">
+          <el-col :xs="24" :sm="24" :md="8" class="responsive-col">
+            <el-card shadow="hover" class="chart-card">
+              <div class="chart-title">按难度解决题目计数</div>
+              <div ref="barChartRef" class="chart-box"></div>
+            </el-card>
+          </el-col>
+
+          <el-col :xs="24" :sm="24" :md="8" class="responsive-col">
+            <el-card shadow="hover" class="chart-card">
+              <div class="chart-title">解决题目难度计数</div>
+              <div ref="pieChartRef" class="chart-box"></div>
+            </el-card>
+          </el-col>
+
+          <el-col :xs="24" :sm="24" :md="8" class="responsive-col">
+            <el-card shadow="hover" class="chart-card">
+              <div class="chart-title">
+                {{ timePeriod === '1y' ? '每月解题数' : '每日解题数' }}
+              </div>
+              <div ref="activityChartRef" class="chart-box"></div>
+            </el-card>
+          </el-col>
+        </el-row>
+      </div>
+
+      <el-row :gutter="20" class="mb-6">
+        <el-col :xs="24" :md="12" class="responsive-col">
+          <el-card shadow="hover" class="heatmap-card">
+            <div class="chart-header flex justify-between">
+              <span class="chart-title">每日解题数</span>
+              <el-select
+                v-model="currentYear"
+                size="small"
+                style="width: 80px"
+                @change="refreshHeatmapsOnly"
               >
-                <el-icon><QuestionFilled /></el-icon>
-              </el-tooltip>
-              <span> (注：洛谷首次爬取时间较长, 请耐心等待...)</span>
+                <el-option v-for="y in availableYears" :key="y" :label="y" :value="y" />
+              </el-select>
             </div>
+            <div class="heatmap-scroll-container">
+              <div ref="heatmapCountRef" class="chart-box-wide"></div>
+            </div>
+          </el-card>
+        </el-col>
+        <el-col :xs="24" :md="12" class="responsive-col">
+          <el-card shadow="hover" class="heatmap-card">
+            <div class="chart-header flex justify-between">
+              <span class="chart-title">每日解题最大难度</span>
+              <el-select
+                v-model="currentYear"
+                size="small"
+                style="width: 80px"
+                @change="refreshHeatmapsOnly"
+              >
+                <el-option v-for="y in availableYears" :key="y" :label="y" :value="y" />
+              </el-select>
+            </div>
+            <div class="heatmap-scroll-container">
+              <div ref="heatmapDiffRef" class="chart-box-wide"></div>
+            </div>
+          </el-card>
+        </el-col>
+      </el-row>
+      <div class="section-header">
+        <div class="section-title">表格总览</div>
+      </div>
+      <el-card shadow="hover" class="table-card mt-8 border-0 rounded-lg">
+        <div class="filter-header mb-4 flex items-center justify-between flex-wrap gap-3">
+          <div class="filter-group flex items-center gap-2 flex-1 flex-wrap">
+            <el-popover
+              placement="bottom-start"
+              width="200"
+              trigger="click"
+              popper-class="filter-popover"
+            >
+              <template #reference>
+                <div class="filter-btn-trigger">
+                  <span class="text-gray-500 mr-1">来源筛选:</span>
+                  <span class="font-medium text-gray-700 truncate max-w-20">
+                    {{
+                      queryParams.sources.length ? queryParams.sources.length + ' selected' : 'All'
+                    }}
+                  </span>
+                  <el-icon class="ml-2 text-gray-400"><ArrowDown /></el-icon>
+                </div>
+              </template>
+              <div class="p-2">
+                <el-checkbox-group v-model="queryParams.sources" class="flex flex-col gap-1">
+                  <el-checkbox v-for="p in platforms" :key="p.key" :label="p.key" size="small">{{
+                    p.name
+                  }}</el-checkbox>
+                </el-checkbox-group>
+              </div>
+            </el-popover>
+
+            <el-popover
+              placement="bottom-start"
+              width="240"
+              trigger="click"
+              popper-class="filter-popover"
+            >
+              <template #reference>
+                <div class="filter-btn-trigger">
+                  <span class="text-gray-500 mr-1">难度筛选:</span>
+                  <span class="font-medium text-gray-700">
+                    {{
+                      queryParams.minDiff || queryParams.maxDiff
+                        ? `${queryParams.minDiff || 0}-${queryParams.maxDiff || '∞'}`
+                        : 'All'
+                    }}
+                  </span>
+                  <el-icon class="ml-2 text-gray-400"><ArrowDown /></el-icon>
+                </div>
+              </template>
+              <div class="p-3">
+                <div class="flex items-center gap-2 mb-2">
+                  <el-input-number
+                    v-model="queryParams.minDiff"
+                    :controls="false"
+                    placeholder="0"
+                    size="small"
+                    class="w-full"
+                  />
+                  <span class="text-gray-300">-</span>
+                  <el-input-number
+                    v-model="queryParams.maxDiff"
+                    :controls="false"
+                    placeholder="Max"
+                    size="small"
+                    class="w-full"
+                  />
+                </div>
+              </div>
+            </el-popover>
+
             <el-input
-              v-model="luoguCookie"
-              placeholder="粘贴 cookie 值..."
-              size="small"
-              type="text"
+              v-model="queryParams.problemId"
+              placeholder="题目ID"
+              class="filter-input w-36"
+              clearable
+              @keyup.enter="handleFilter"
+            />
+
+            <el-input
+              v-model="queryParams.title"
+              placeholder="题目名称"
+              class="filter-input w-60"
+              clearable
+              @keyup.enter="handleFilter"
+            />
+
+            <el-input
+              v-model="queryParams.tags"
+              placeholder="标签"
+              class="filter-input w-36"
+              clearable
+              @keyup.enter="handleFilter"
+            />
+
+            <el-date-picker
+              v-model="queryParams.dateRange"
+              type="daterange"
+              value-format="YYYY-MM-DD"
+              range-separator="-"
+              start-placeholder="开始时间"
+              end-placeholder="结束时间"
+              size="default"
+              class="filter-date w-60"
+              :prefix-icon="Calendar"
+              @change="handleFilter"
             />
           </div>
-        </transition>
-      </div>
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="syncDialogVisible = false">取消</el-button>
-          <el-button
-            type="primary"
-            :loading="syncing"
-            @click="handleSync"
-            :disabled="selectedPlatforms.length === 0"
-          >
-            同步已选
-          </el-button>
+
+          <div class="filter-actions flex items-center gap-2">
+            <el-button type="primary" :icon="Search" @click="handleFilter">查询</el-button>
+            <el-button :icon="Refresh" @click="resetFilter">重置</el-button>
+          </div>
         </div>
-      </template>
-    </el-dialog>
+
+        <el-alert
+          v-if="tableError"
+          :title="tableError"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="mb-4"
+        />
+        <el-table
+          :data="tableData"
+          style="width: 100%"
+          class="custom-table"
+          :header-cell-style="{
+            background: '#f9fafb',
+            color: '#4b5563',
+            fontWeight: '600',
+            fontSize: '12px',
+            borderBottom: '1px solid #e5e7eb',
+          }"
+          v-loading="tableLoading"
+        >
+          <el-table-column label="题目来源" width="130">
+            <template #default="{ row }">
+              <el-tag
+                :type="getPlatformTagType(row.platform)"
+                effect="light"
+                size="small"
+                round
+                class="font-medium"
+              >
+                {{ platformLabel(row.platform) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="题目ID" width="140">
+            <template #default="{ row }">
+              <a
+                v-if="row.link"
+                :href="row.link"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="problem-link text-gray-700 hover:text-primary font-mono font-bold"
+              >
+                {{ (row.displayProblemId || row.problemId || row.remoteId).toUpperCase() }}
+              </a>
+              <span v-else class="text-gray-700 font-mono font-bold">
+                {{ (row.displayProblemId || row.problemId || row.remoteId).toUpperCase() }}
+              </span>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="题目名称" min-width="220" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span style="font-family: 'Fira Code'" class="text-gray-900 font-medium">{{
+                row.title
+              }}</span>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="题目难度" width="120" align="center" sortable>
+            <template #default="{ row }">
+              <el-tag
+                v-if="row.difficulty && row.difficulty !== 'N/A'"
+                effect="dark"
+                :color="getDifficultyColor(row.difficulty)"
+                :style="{
+                  color: getTextColor(row.difficulty),
+                  borderColor: getDifficultyColor(row.difficulty),
+                  fontWeight: 'bold',
+                  minWidth: '48px',
+                }"
+                class="border-0"
+              >
+                {{ row.difficulty }}
+              </el-tag>
+
+              <el-tag
+                v-else
+                :color="COLORS['0']"
+                effect="dark"
+                style="color: #fff; border: none; min-width: 48px"
+              >
+                N/A
+              </el-tag>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="标签" min-width="150">
+            <template #default="{ row }">
+              <div v-if="row.tags && row.tags.length" class="flex gap-1 flex-wrap">
+                <el-tag
+                  v-for="t in row.tags"
+                  :key="t"
+                  type="info"
+                  size="small"
+                  effect="light"
+                  class="bg-gray-50 border-gray-200 text-gray-500"
+                  style="margin-right: 5px"
+                  >{{ t }}</el-tag
+                >
+              </div>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="AC 时间" width="200" align="right">
+            <template #default="{ row }">
+              <span
+                style="font-family: 'Fira Code'; font-size: 12px"
+                class="text-gray-500 text-xs font-mono"
+                >{{ formatTime(row.solveTime) }}</span
+              >
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="flex justify-between items-center mt-4 px-1 py-2 border-t border-gray-100">
+          <span
+            style="font-family: 'Fira Code'; font-size: 15px"
+            class="text-gray-500 text-xs font-medium"
+            >{{ total }} problem(s)</span
+          >
+          <el-pagination
+            v-model:current-page="queryParams.page"
+            v-model:page-size="queryParams.size"
+            :total="total"
+            :page-sizes="[10, 20, 50, 100]"
+            layout="sizes, prev, pager, next"
+            background
+            size="small"
+            @size-change="loadTable"
+            @current-change="loadTable"
+          />
+        </div>
+      </el-card>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, nextTick, reactive, markRaw } from 'vue'
+import { ref, onMounted, onUnmounted, computed, nextTick, reactive, markRaw } from 'vue'
 import * as echarts from 'echarts'
-// 🟢 导入新增的图标
+import { isAxiosError } from 'axios'
 import {
   Trophy,
   DataLine,
   Calendar,
   Aim,
   Refresh,
-  QuestionFilled,
   Search,
   ArrowDown,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import type { CheckboxValueType } from 'element-plus'
-import {
-  syncAtCoderApi,
-  syncCodeForcesApi,
-  syncLuoguApi,
-  syncNowCoderApi,
-  type OJInfo,
-} from '@/api/submission'
 import {
   getChartDataApi,
   getSubmissionListApi,
   type StatsData,
+  type SubmissionParams,
   type SubmissionItem,
 } from '@/api/stats'
 import { getMembersApi } from '@/api'
@@ -504,7 +446,14 @@ import dayjs from 'dayjs'
 import { formatTime } from '@/utils/helps'
 import CountUp from 'vue-countup-v3'
 
+const trackerUrl = 'https://www.cwnupaa.com/tracker'
 const loading = ref(false)
+const linked = ref<boolean | null>(null)
+const profileUrl = ref<string | null>(null)
+const chartError = ref('')
+const tableError = ref('')
+let chartRequest = 0
+let tableRequest = 0
 const timePeriod = ref('30d') // 🟢 默认时间段
 const tableLoading = ref(false) // 🟢 单独控制表格 Loading
 const currentYear = ref(new Date().getFullYear())
@@ -519,10 +468,10 @@ const queryParams = reactive({
   sources: [] as string[],
   problemId: '',
   title: '',
-  minDiff: undefined,
-  maxDiff: undefined,
+  minDiff: undefined as number | undefined,
+  maxDiff: undefined as number | undefined,
   tags: '',
-  dateRange: null as [Date, Date] | null,
+  dateRange: null as [string, string] | null,
 })
 
 // --- 图表相关引用 ---
@@ -594,6 +543,9 @@ const getPlatformTagType = (
       return 'danger' // Red
     case 'NowCoder':
       return 'warning' // Orange
+    case 'CWNU':
+    case 'CWNUOJ':
+      return 'success'
     default:
       return 'info' // Gray
   }
@@ -607,61 +559,36 @@ const statsCards = ref([
   { label: '近一年', value: 0, icon: markRaw(Aim), colorClass: 'bg-purple' },
 ])
 
-const userOjInfo = ref<OJInfo>({ cf: '', at: '', lg: '', nc: '' })
-const syncDialogVisible = ref(false)
-const syncing = ref(false)
-const luoguCookie = ref('')
 const userStore = useUserStore()
-const viewingUserId = ref('')
+const viewingUserId = ref<string | null>()
 const viewingUser = ref<User | null>(null)
 const memberOptions = ref<User[]>([])
 const memberLoading = ref(false)
 
 const platforms = [
-  { key: 'CodeForces', name: 'CodeForces', prop: 'cf' },
-  { key: 'AtCoder', name: 'AtCoder', prop: 'at' },
-  { key: 'Luogu', name: '洛谷', prop: 'lg' },
-  { key: 'NowCoder', name: '牛客', prop: 'nc' },
+  { key: 'CodeForces', name: 'CodeForces' },
+  { key: 'AtCoder', name: 'AtCoder' },
+  { key: 'Luogu', name: '洛谷' },
+  { key: 'NowCoder', name: '牛客' },
+  { key: 'CWNUOJ', name: '学校 OJ' },
 ]
+const platformLabel = (key: string) =>
+  platforms.find((platform) => platform.key === (key === 'CWNU' ? 'CWNUOJ' : key))?.name || key
 
-const selectedPlatforms = ref<string[]>([])
-const checkAll = ref(false)
-const isIndeterminate = ref(true)
-
-const availablePlatformKeys = computed(() => {
-  return platforms.filter((p) => userOjInfo.value[p.prop as keyof OJInfo]).map((p) => p.key)
-})
-const availablePlatformsCount = computed(() => availablePlatformKeys.value.length)
 const viewingUserLabel = computed(() => {
   if (!viewingUser.value) return ''
   const user = viewingUser.value
   return `${user.realName || user.username}${user.studentId ? `（${user.studentId}）` : ''}`
 })
-const statsUserId = computed(() => (userStore.isAdmin ? viewingUserId.value : ''))
-const canSyncViewingUser = computed(() => {
-  const currentUserId = getUserId(userStore.userInfo)
-  return !userStore.isAdmin || !viewingUserId.value || viewingUserId.value === currentUserId
-})
-
-// --- Methods ---
-
-const getUserId = (user?: User | null) => user?._id || ''
-
+const canViewMembers = computed(() => userStore.isAdmin && userStore.userInfo?.status === 'Active')
+const statsUserId = computed(() => (canViewMembers.value ? viewingUserId.value || undefined : undefined))
+const viewingAnotherMember = computed(
+  () => !!statsUserId.value && statsUserId.value !== userStore.userInfo?._id,
+)
 const formatMemberOption = (member: User) => {
   const studentId = member.studentId ? ` / ${member.studentId}` : ''
   const team = member.trainingTeam ? ` / ${member.trainingTeam === 'First' ? '一队' : '二队'}` : ''
   return `${member.realName || member.username}${studentId}${team}`
-}
-
-const applyViewingUser = (user?: User | null) => {
-  const nextUser = user || userStore.userInfo
-  viewingUser.value = nextUser
-  viewingUserId.value = getUserId(nextUser)
-  userOjInfo.value = (nextUser?.ojInfo || { cf: '', at: '', lg: '', nc: '' }) as OJInfo
-  selectedPlatforms.value = platforms
-    .filter((p) => userOjInfo.value[p.prop as keyof OJInfo])
-    .map((p) => p.key)
-  handleCheckedPlatformsChange(selectedPlatforms.value)
 }
 
 const ensureMemberOption = (member?: User | null) => {
@@ -671,7 +598,7 @@ const ensureMemberOption = (member?: User | null) => {
 }
 
 const searchMembers = async (keyword = '') => {
-  if (!userStore.isAdmin) return
+  if (!canViewMembers.value) return
   memberLoading.value = true
   try {
     const res = await getMembersApi({
@@ -689,29 +616,38 @@ const searchMembers = async (keyword = '') => {
   }
 }
 
-const handleViewingUserChange = (userId: string) => {
-  const selected = memberOptions.value.find((member) => member._id === userId)
-  applyViewingUser(selected || userStore.userInfo)
+const handleViewingUserChange = (userId?: string | null) => {
+  viewingUser.value = userId
+    ? memberOptions.value.find((member) => member._id === userId) || userStore.userInfo
+    : userStore.userInfo
+  linked.value = null
+  profileUrl.value = null
+  cachedChartData = null
+  ++tableRequest
+  tableData.value = []
+  total.value = 0
   queryParams.page = 1
-  loadData()
+  disposeCharts()
+  void loadData()
 }
 
-const handleViewingUserClear = () => {
-  applyViewingUser(userStore.userInfo)
-  queryParams.page = 1
-  loadData()
+const changePeriod = (period: string) => {
+  if (timePeriod.value === period) return
+  timePeriod.value = period
+  void loadData()
 }
 
-// 🟢 切换时间段
-const changePeriod = (p: string) => {
-  if (timePeriod.value === p) return
-  timePeriod.value = p
-  loadData() // 重新请求数据
+const disposeCharts = () => {
+  for (const key of Object.keys(chartsInstance)) {
+    chartsInstance[key]?.dispose()
+    delete chartsInstance[key]
+  }
 }
+
+const resizeCharts = () => Object.values(chartsInstance).forEach((chart) => chart.resize())
 
 // 🟢 核心：渲染图表
 const renderCharts = (data: StatsData) => {
-  console.log(data);
   // 1. Bar Chart (Solve Count)
   if (chartsInstance.bar) chartsInstance.bar.dispose()
   chartsInstance.bar = echarts.init(barChartRef.value, null, { renderer: 'svg' })
@@ -779,7 +715,7 @@ const renderCharts = (data: StatsData) => {
     itemStyle: { color: COLORS[key] },
     barWidth: '50%',
     // 从后端 activityStats (数组) 提取数据
-    data: data.activityStats.map((day: any) => day[key] || 0),
+    data: data.activityStats.map((day) => day[key] || 0),
   }))
 
   chartsInstance.activity.setOption({
@@ -802,7 +738,7 @@ const renderCharts = (data: StatsData) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       formatter: function (params: any) {
         let html = `<div style="font-weight:600; margin-bottom:4px; border-bottom:1px solid #eee; padding-bottom:2px">
-                      ${params[0].axisValueLabel}
+                      ${echarts.format.encodeHTML(params[0].axisValueLabel)}
                     </div>`
 
         // 遍历所有难度，只显示 count > 0 的
@@ -836,7 +772,7 @@ const renderCharts = (data: StatsData) => {
     xAxis: {
       type: 'category',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      data: data.activityStats.map((d: any) => d.date),
+      data: data.activityStats.map((day) => day.date),
       axisLabel: { fontSize: 10, color: '#999' },
     },
     yAxis: { type: 'value', splitLine: { lineStyle: { type: 'dashed', color: '#eee' } } },
@@ -854,62 +790,16 @@ const renderHeatmaps = () => {
   const year = currentYear.value
   const data = cachedChartData
 
-  // --- 1. 左侧热力图：Daily Problem Count ---
-
-  // 构造 Map 用于 Tooltip 查找
-  const problemsMap = new Map()
-  const countData = []
-
-  for (const [date, val] of Object.entries(data.calendarHeatmap || {})) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    countData.push([date, (val as any).count])
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    problemsMap.set(date, (val as any).problems)
-  }
+  const countData = Object.entries(data.calendarHeatmap).map(([date, value]) => [date, value.count])
 
   if (chartsInstance.hmCount) chartsInstance.hmCount.dispose()
   chartsInstance.hmCount = echarts.init(heatmapCountRef.value, null, { renderer: 'svg' })
 
   chartsInstance.hmCount.setOption({
     tooltip: {
-      enterable: true, // 允许鼠标移入浮层滚动
-      confine: true, // 防止超出图表边界
-      padding: 0,
-      backgroundColor: 'rgba(255, 255, 255, 0.98)',
-      borderColor: '#e4e7ed',
-      borderWidth: 1,
-      extraCssText: 'box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); border-radius: 6px; z-index: 100;', // 稍微加深阴影
+      confine: true,
       position: 'top',
-      formatter: function (p: any) {
-        const dateStr = p.data[0]
-        const dateDisplay = dayjs(dateStr).format('MMM D, YYYY')
-        const count = p.data[1]
-        const problems = problemsMap.get(dateStr) || []
-
-        let html = `
-          <div style="padding: 8px 12px; border-bottom: 1px solid #ebeef5; background: #f9fafc; border-radius: 6px 6px 0 0;">
-            <div style="font-family: 'Fira Code', monospace;font-weight: 700; color: #303133; font-size: 13px;">${dateDisplay}</div>
-            <div style="font-family: 'Fira Code', monospace;color: #606266; font-size: 12px; margin-top: 2px;">solved ${count} problems</div>
-          </div>
-          <div style="max-height: 130px; overflow-y: auto; padding: 8px 12px;">
-        `
-
-        if (!problems || problems.length === 0) {
-          html += `<div style="color:#909399; font-size:12px; font-style:italic;">No activity</div>`
-        } else {
-          problems.forEach((prob: any) => {
-            html += `
-              <div style="font-family: 'Fira Code', monospace; font-size: 12px; line-height: 1.5; margin-bottom: 3px; display:flex; align-items:center;">
-                <span style="width: 6px; height: 6px; border-radius: 50%; background: #67c23a; margin-right: 8px; display:inline-block;"></span>
-                <span style="font-weight: 600; color: #303133; margin-right: 8px;">${prob.id.toUpperCase()}</span>
-                <span style="color: #909399; font-size: 11px;">(${prob.diff})</span>
-              </div>
-            `
-          })
-        }
-        html += `</div>`
-        return html
-      },
+      formatter: ({ data }: { data: [string, number] }) => `${data[0]}：解题 ${data[1]} 道`,
     },
     visualMap: {
       type: 'piecewise',
@@ -959,10 +849,7 @@ const renderHeatmaps = () => {
   // =========================================================
   // 2. 右侧热力图：Daily Max Difficulty
   // =========================================================
-  const diffData = Object.entries(data.calendarMaxDiff || {}).map(([date, diff]: any) => [
-    date,
-    diff,
-  ])
+  const diffData = Object.entries(data.calendarMaxDiff)
 
   if (chartsInstance.hmDiff) chartsInstance.hmDiff.dispose()
   chartsInstance.hmDiff = echarts.init(heatmapDiffRef.value, null, { renderer: 'svg' })
@@ -1038,161 +925,111 @@ const resetFilter = () => {
   handleFilter()
 }
 
+const trackerErrorMessage = (error: unknown, fallback: string) => {
+  if (isAxiosError<{ message?: string }>(error)) return error.response?.data?.message || fallback
+  return error instanceof Error ? error.message : fallback
+}
+
 const loadTable = async () => {
+  const request = ++tableRequest
   tableLoading.value = true
+  tableError.value = ''
+  const params: SubmissionParams = {
+    page: queryParams.page,
+    size: queryParams.size,
+    userId: statsUserId.value,
+    problemId: queryParams.problemId,
+    title: queryParams.title,
+    minDiff: queryParams.minDiff,
+    maxDiff: queryParams.maxDiff,
+    tags: queryParams.tags,
+    sources: queryParams.sources.join(',') || undefined,
+    startDate: queryParams.dateRange?.[0],
+    endDate: queryParams.dateRange?.[1],
+  }
+
   try {
-    // 构造 API 参数
-    const params: any = {
-      page: queryParams.page,
-      size: queryParams.size,
-      ...(statsUserId.value && { userId: statsUserId.value }),
-      problemId: queryParams.problemId,
-      title: queryParams.title,
-      minDiff: queryParams.minDiff,
-      maxDiff: queryParams.maxDiff,
-      tags: queryParams.tags,
+    const result = await getSubmissionListApi(params)
+    if (request !== tableRequest) return
+    if (!result.linked) {
+      linked.value = false
+      profileUrl.value = null
+      cachedChartData = null
+      disposeCharts()
+      return
     }
-
-    // 处理数组
-    if (queryParams.sources && queryParams.sources.length > 0) {
-      params.sources = queryParams.sources.join(',')
-    }
-    // 处理日期
-    if (queryParams.dateRange) {
-      params.startDate = queryParams.dateRange[0]
-      params.endDate = queryParams.dateRange[1]
-    }
-
-    const res = await getSubmissionListApi(params)
-    tableData.value = res.list
-    total.value = res.total
-  } catch (e) {
-    console.error(e)
+    tableData.value = result.list
+    total.value = result.total
+  } catch (error) {
+    if (request !== tableRequest) return
+    tableData.value = []
+    total.value = 0
+    tableError.value = trackerErrorMessage(error, '暂时无法读取官网解题记录，请稍后重试。')
   } finally {
-    tableLoading.value = false
+    if (request === tableRequest) tableLoading.value = false
   }
 }
 
-// 🟢 加载数据 (传入 timePeriod)
 const loadData = async () => {
+  const request = ++chartRequest
   loading.value = true
+  chartError.value = ''
   try {
-    // 确保你的 API 定义是: export const getChartDataApi = (period?: string) => http.get('...', { params: { period } })
-    const res = await getChartDataApi(timePeriod.value, statsUserId.value)
+    const result = await getChartDataApi(timePeriod.value, statsUserId.value)
+    if (request !== chartRequest) return
 
-    // 更新顶部卡片
-    if (statsCards.value[0]) statsCards.value[0].value = res.total
-    if (statsCards.value[1]) statsCards.value[1].value = res.last7Days
-    if (statsCards.value[2]) statsCards.value[2].value = res.last30Days
-    if (statsCards.value[3]) statsCards.value[3].value = res.thisYear
+    linked.value = result.linked
+    profileUrl.value = result.profileUrl
+    if (!result.linked) {
+      cachedChartData = null
+      disposeCharts()
+      return
+    }
 
-    cachedChartData = res
-
-    const dataYears = new Set<number>()
-    // 遍历 calendarHeatmap 的所有 key (日期字符串)
-    Object.keys(res.calendarHeatmap || {}).forEach((dateStr) => {
-      const year = dayjs(dateStr).year()
-      dataYears.add(year)
+    const values = [result.total, result.last7Days, result.last30Days, result.thisYear]
+    statsCards.value.forEach((card, index) => {
+      card.value = values[index] ?? 0
     })
 
-    // 如果数据里没有年份，默认显示今年
-    if (dataYears.size === 0) {
-      dataYears.add(new Date().getFullYear())
-    }
-    availableYears.value = Array.from(dataYears).sort((a, b) => b - a)
-
+    cachedChartData = result
+    const dataYears = new Set(Object.keys(result.calendarHeatmap).map((date) => dayjs(date).year()))
+    if (dataYears.size === 0) dataYears.add(new Date().getFullYear())
+    availableYears.value = [...dataYears].sort((a, b) => b - a)
     if (!dataYears.has(currentYear.value)) {
-      currentYear.value = availableYears.value[0] as number
+      currentYear.value = availableYears.value[0] ?? new Date().getFullYear()
     }
 
-    await loadTable()
-
-    nextTick(() => {
-      renderCharts(res)
-      renderHeatmaps()
-    })
-  } catch (e) {
-    console.error(e)
-    ElMessage.error('加载统计数据失败')
+    const tableLoad = loadTable()
+    await nextTick()
+    if (request !== chartRequest || !linked.value) return
+    renderCharts(result)
+    renderHeatmaps()
+    await tableLoad
+  } catch (error) {
+    if (request !== chartRequest) return
+    linked.value = null
+    profileUrl.value = null
+    cachedChartData = null
+    disposeCharts()
+    chartError.value = trackerErrorMessage(error, '暂时无法读取官网统计数据，请稍后重试。')
   } finally {
-    loading.value = false
+    if (request === chartRequest) loading.value = false
   }
 }
 
-// ... 保持原有的 Checkbox 逻辑 ...
-const handleCheckedPlatformsChange = (value: CheckboxValueType[]) => {
-  const checkedCount = value.length
-  const totalAvailable = availablePlatformsCount.value
-  checkAll.value = checkedCount === totalAvailable && totalAvailable > 0
-  isIndeterminate.value = checkedCount > 0 && checkedCount < totalAvailable
-}
-const handleCheckAllChange = (val: CheckboxValueType) => {
-  selectedPlatforms.value = val ? availablePlatformKeys.value : []
-  isIndeterminate.value = false
-}
-const openSyncDialog = () => {
-  if (!canSyncViewingUser.value) {
-    ElMessage.warning('观察其他成员时不能同步 OJ 数据，请切回自己的页面同步')
-    return
-  }
-  syncDialogVisible.value = true
-}
+onMounted(() => {
+  viewingUser.value = userStore.userInfo
+  ensureMemberOption(viewingUser.value)
+  if (canViewMembers.value) void searchMembers()
+  window.addEventListener('resize', resizeCharts)
+  void loadData()
+})
 
-const handleSync = async () => {
-  if (!canSyncViewingUser.value) {
-    ElMessage.warning('观察其他成员时不能同步 OJ 数据，请切回自己的页面同步')
-    return
-  }
-  const targets = selectedPlatforms.value
-  if (targets.length === 0) return ElMessage.warning('请至少选择一个平台')
-  if (targets.includes('Luogu') && !luoguCookie.value)
-    return ElMessage.warning('同步洛谷需要填写 __client_id')
-
-  syncing.value = true
-  const tasks: Promise<string>[] = []
-  if (targets.includes('CodeForces'))
-    tasks.push(syncCodeForcesApi(userOjInfo.value.cf as string).then(() => 'CodeForces: 成功'))
-  if (targets.includes('AtCoder'))
-    tasks.push(syncAtCoderApi(userOjInfo.value.at as string).then(() => 'AtCoder: 成功'))
-  if (targets.includes('Luogu'))
-    tasks.push(
-      syncLuoguApi(userOjInfo.value.lg as string, luoguCookie.value).then(() => 'Luogu: 成功'),
-    )
-  if (targets.includes('NowCoder'))
-    tasks.push(syncNowCoderApi(userOjInfo.value.nc as string).then(() => 'NowCoder: 成功'))
-
-  try {
-    await Promise.all(tasks)
-    ElMessage.success('同步任务已全部后台启动！请留意右上角消息通知。')
-    syncDialogVisible.value = false
-    luoguCookie.value = ''
-  } catch (e) {
-    console.log(e)
-    ElMessage.error('同步异常，请检查网络')
-  } finally {
-    syncing.value = false
-  }
-}
-
-const fetchUserInfo = async () => {
-  if (!userStore.userInfo) {
-    await userStore.fetchUserInfo()
-  }
-  if (userStore.userInfo) {
-    applyViewingUser(userStore.userInfo)
-    ensureMemberOption(userStore.userInfo)
-    if (userStore.isAdmin) {
-      await searchMembers()
-    }
-  }
-}
-
-onMounted(async () => {
-  await fetchUserInfo()
-  await loadData()
-  window.addEventListener('resize', () => {
-    Object.values(chartsInstance).forEach((c: any) => c && c.resize())
-  })
+onUnmounted(() => {
+  ++chartRequest
+  ++tableRequest
+  window.removeEventListener('resize', resizeCharts)
+  disposeCharts()
 })
 </script>
 
@@ -1239,18 +1076,6 @@ onMounted(async () => {
 .member-switcher {
   width: 260px;
 }
-.sync-btn-wrapper {
-  display: inline-flex;
-}
-.sync-btn {
-  font-weight: 600;
-  box-shadow: 0 4px 14px rgba(64, 158, 255, 0.3); /* 更柔和的蓝色阴影 */
-  transition: transform 0.2s;
-  &:active {
-    transform: scale(0.98);
-  }
-}
-
 .stat-card {
   border: none;
   border-radius: 12px;
@@ -1518,45 +1343,6 @@ onMounted(async () => {
   }
 }
 
-/* 底部操作栏 */
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-}
-
-/* Popover 内容样式 */
-.platform-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-top: 5px;
-}
-.handle-tag {
-  font-size: 12px;
-  color: var(--el-color-success);
-  margin-left: 6px;
-}
-.handle-missing {
-  font-size: 12px;
-  color: var(--el-color-danger);
-  margin-left: 6px;
-}
-.luogu-cookie-box {
-  background-color: var(--el-color-warning-light-9);
-  border: 1px solid var(--el-color-warning-light-5);
-  padding: 12px;
-  border-radius: 6px;
-  margin-top: 15px;
-  .cookie-label {
-    font-size: 12px;
-    color: var(--el-color-warning);
-    margin-bottom: 6px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-}
-
 /* 辅助宽度类 */
 .w-36 {
   width: 144px;
@@ -1598,10 +1384,8 @@ onMounted(async () => {
     gap: 12px;
 
     .header-tools,
-    .member-switcher,
-    .sync-btn-wrapper,
-    .sync-btn {
-      width: 100%; /* 按钮在手机上全宽更好点 */
+    .member-switcher {
+      width: 100%;
     }
 
     .header-tools {
