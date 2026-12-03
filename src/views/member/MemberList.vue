@@ -524,46 +524,6 @@
               </el-row>
             </div>
           </el-tab-pane>
-
-          <el-tab-pane label="竞赛账号">
-            <div class="section-block">
-              <el-alert
-                title="请准确填写各 OJ 的账号 ID 或 用户名，以便爬虫统计"
-                type="info"
-                :closable="false"
-                show-icon
-                style="margin-bottom: 15px"
-              />
-              <el-row :gutter="20">
-                <el-col :span="12"
-                  ><el-form-item label="Codeforces"
-                    ><el-input v-model="form.ojInfo.cf" placeholder="用户名" /></el-form-item
-                ></el-col>
-                <el-col :span="12"
-                  ><el-form-item label="AtCoder"
-                    ><el-input v-model="form.ojInfo.at" placeholder="用户名" /></el-form-item
-                ></el-col>
-                <el-col :span="12"
-                  ><el-form-item label="牛客"
-                    ><el-input v-model="form.ojInfo.nc" placeholder="UID (数字)" /></el-form-item
-                ></el-col>
-                <el-col :span="12"
-                  ><el-form-item label="洛谷"
-                    ><el-input v-model="form.ojInfo.lg" placeholder="用户名" /></el-form-item
-                ></el-col>
-                <el-col :span="12"
-                  ><el-form-item label="协会 OJ"
-                    ><el-input
-                      v-model="form.ojInfo.cwnuoj"
-                      placeholder="UID (数字)" /></el-form-item
-                ></el-col>
-                <el-col :span="12"
-                  ><el-form-item label="vjudge"
-                    ><el-input v-model="form.ojInfo.vjudge" placeholder="用户名" /></el-form-item
-                ></el-col>
-              </el-row>
-            </div>
-          </el-tab-pane>
         </el-tabs>
       </el-form>
       <template #footer>
@@ -594,12 +554,6 @@
               <p class="username">@{{ currentUser.username }}</p>
             </div>
           </div>
-          <div class="header-right">
-            <div class="rating-box">
-              <div class="label">Total Rating</div>
-              <div class="val">{{ currentUser.rating || 0 }}</div>
-            </div>
-          </div>
         </div>
 
         <el-divider />
@@ -622,28 +576,11 @@
               {{ currentUser.status === 'Active' ? '现役' : '⭐已退役' }}
             </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="活跃系数">
-            {{ currentUser.ratingInfo?.activeCoefficient || 1.0 }}
-          </el-descriptions-item>
         </el-descriptions>
 
-        <h4 style="margin-top: 20px; margin-bottom: 10px">积分构成</h4>
-        <el-descriptions :column="3" direction="vertical" border>
-          <el-descriptions-item label="比赛分 (Contest)">
-            <span style="color: #409eff; font-weight: bold">{{
-              currentUser.ratingInfo?.contest || 0
-            }}</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="刷题分 (Practice)">
-            <span style="color: #e6a23c; font-weight: bold">{{
-              currentUser.ratingInfo?.problem || 0
-            }}</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="历史继承 (Legacy)">
-            <span style="color: #909399">{{ currentUser.ratingInfo?.legacy || 0 }}</span>
-          </el-descriptions-item>
-        </el-descriptions>
-
+        <div v-if="currentUser.role !== 'Teacher'" class="member-rating">
+          <MemberRating :user="currentUser" />
+        </div>
         <h4 style="margin-top: 20px; margin-bottom: 10px">协会官网身份（与学校 OJ 账号独立）</h4>
         <el-descriptions :column="1" border>
           <el-descriptions-item label="协会官网账号">{{
@@ -674,8 +611,11 @@
           <el-descriptions-item label="学校 OJ 用户 ID">
             {{ currentUser.ojInfo?.cwnuoj || '未绑定' }}
           </el-descriptions-item>
-          <el-descriptions-item label="vjudge">
+          <el-descriptions-item label="VJudge">
             {{ currentUser.ojInfo?.vjudge || '未绑定' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="上次从官网同步">
+            {{ formatTime(currentUser.associationOjSyncedAt || undefined) || '尚未同步' }}
           </el-descriptions-item>
         </el-descriptions>
       </div>
@@ -697,6 +637,7 @@
 </template>
 
 <script setup lang="ts">
+import MemberRating from '@/components/MemberRating.vue'
 import { ref, onMounted, onUnmounted, reactive, computed, watch } from 'vue'
 import {
   getMembersApi,
@@ -709,7 +650,15 @@ import {
   getUserDetailApi,
   refreshUserSolvedApi,
 } from '@/api'
-import type { TrainingTeam, Status, User, Role, TShirtSize, UserParams } from '@/types/user'
+import type {
+  MemberWriteData,
+  TrainingTeam,
+  Status,
+  User,
+  Role,
+  TShirtSize,
+  UserParams,
+} from '@/types/user'
 import { Search, Refresh, Plus, Edit, RefreshRight, View, Download } from '@element-plus/icons-vue'
 import {
   ElMessage,
@@ -722,6 +671,7 @@ import BatchRefreshDrawer from './components/BatchRefreshDrawer.vue'
 import UserContestHistory from './components/UserContestHistory.vue'
 import { resetUserPasswordApi } from '@/api/config'
 import { useUserStore } from '@/stores/user'
+import { formatTime } from '@/utils/helps'
 
 const roleOptions: Role[] = ['Captain', 'Vice-Captain', 'Student-Coach', 'Member']
 const tsizeOptions: TShirtSize[] = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL']
@@ -795,7 +745,7 @@ let requestId = 0
 let resettingFilters = false
 let disposed = false
 
-const initialForm: User = {
+const initialForm: MemberWriteData = {
   username: '',
   realName: '',
   avatar: '',
@@ -811,15 +761,13 @@ const initialForm: User = {
   role: 'Member',
   status: 'Active',
   trainingTeam: 'Second',
-  rating: 0,
   problemNumber: 0,
   createdAt: '',
-  ojInfo: { cf: '', at: '', nc: '', lg: '', cwnuoj: '', vjudge: '' },
 }
 
-const form = reactive<User>(JSON.parse(JSON.stringify(initialForm)))
+const form = reactive<MemberWriteData>({ ...initialForm })
 
-const rules = reactive<FormRules<User>>({
+const rules = reactive<FormRules<MemberWriteData>>({
   username: [{ required: true, message: '必须填写登录账号', trigger: 'blur' }],
   role: [{ required: true, message: '必须选择角色', trigger: 'change' }],
   status: [{ required: true, message: '必须选择状态', trigger: 'change' }],
@@ -1196,14 +1144,13 @@ const openDialog = (type: 'add' | 'edit', row?: User) => {
   dialogType.value = type
   dialogVisible.value = true
   if (type === 'add') {
-    Object.assign(form, JSON.parse(JSON.stringify(initialForm)))
-    form.rating = 0
+    Object.assign(form, initialForm)
     form.problemNumber = 0
     delete form._id
     setTimeout(() => formRef.value?.clearValidate(), 0)
   } else if (row) {
-    Object.assign(form, JSON.parse(JSON.stringify(row)))
-    if (!form.ojInfo) form.ojInfo = {}
+    const keys = Object.keys(initialForm) as (keyof MemberWriteData)[]
+    Object.assign(form, Object.fromEntries(keys.map((key) => [key, row[key]])), { _id: row._id })
   }
 }
 
@@ -1613,6 +1560,9 @@ onUnmounted(() => {
 }
 
 .user-profile {
+  .member-rating {
+    margin-top: 20px;
+  }
   .profile-header {
     display: flex;
     justify-content: space-between;
@@ -1636,23 +1586,7 @@ onUnmounted(() => {
         font-size: 14px;
       }
     }
-    .header-right {
-      .rating-box {
-        text-align: right;
-        background: #f0f9eb;
-        padding: 10px 20px;
-        border-radius: 8px;
-        color: #67c23a;
-        .label {
-          font-size: 12px;
-          opacity: 0.8;
-        }
-        .val {
-          font-size: 24px;
-          font-weight: 800;
-        }
-      }
-    }
+
   }
 }
 

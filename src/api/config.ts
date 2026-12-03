@@ -9,11 +9,13 @@ export const setSeasonApi = (data: { season: string }) => {
 }
 
 export const forceSettleApi = () => {
-  return http.post('/config/forceSettle')
+  return http.post<{ count: number }>('/config/forceSettle')
 }
 
 export const recalculateRatingsApi = () => {
-  return http.post('/config/recalculateRatings')
+  return http.post<{ total: number; count: number; failed: number; skipped: number }>(
+    '/config/recalculateRatings', undefined, { timeout: 0 },
+  )
 }
 
 export const updatePasswordApi = (data: { oldPassword: string; newPassword: string }) => {

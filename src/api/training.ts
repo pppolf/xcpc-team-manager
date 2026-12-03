@@ -38,6 +38,7 @@ export interface Training {
   associationBoardScope?: 'team' | 'personal'
   associationBoardFrozen?: boolean
   lastSyncedAt?: string
+  autoSyncDeadline?: string | null
   problemCount: number
   targetCount: number
   targetCountFirst?: number
@@ -53,6 +54,11 @@ export const getTrainingListApi = (params?: {
   type?: Training['type']
   termId?: string
 }) => http.get<Training[]>('/training', params)
+export const isTrainingSyncPlatform = (platform: Training['platform']) =>
+  ['VJUDGE', 'NOWCODER', 'CWNUOJ', 'ASSOCIATION_BOARD', 'VP_SYSTEM'].includes(platform)
+
+export const updateTrainingSyncSettingsApi = (id: string, deadline: string | null) =>
+  http.put<{ deadline: string | null }>(`/training/${id}/sync-settings`, { deadline })
 export const getProblemSetterOptionsApi = (keyword: string) =>
   http.get<ProblemSetterOption[]>('/training/problem-setter-options', { keyword })
 export const getTrainingDetailApi = (id: string) => http.get<Training>(`/training/${id}`)
@@ -62,5 +68,15 @@ export const refreshTrainingApi = (id: string) =>
 export const deleteTrainingApi = (id: string) => http.delete(`/training/${id}`)
 export const updateTrainingApi = (id: string, data: any) =>
   http.put<Training>(`/training/${id}`, data, { timeout: 180000 })
-export const importTrainingDataApi = (id: string, content: string) =>
-  http.post<Training>(`/training/${id}/import`, { content })
+export const getTrainingImportTemplateApi = (id: string) =>
+  http.getBlob(`/training/${id}/import/template`)
+
+export interface TrainingImportPreview {
+  matched: number
+  omitted: number
+}
+
+export const previewTrainingImportApi = (id: string, file: File) =>
+  http.postWorkbook<TrainingImportPreview>(`/training/${id}/import/preview`, file)
+export const importTrainingDataApi = (id: string, file: File) =>
+  http.postWorkbook<Training>(`/training/${id}/import`, file)

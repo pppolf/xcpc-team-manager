@@ -10,9 +10,9 @@
             <div class="card-header">
               <div class="header-left">
                 <el-icon class="header-icon"><Calendar /></el-icon>
-                <span>赛季生命周期管理</span>
+                <span>赛季管理</span>
               </div>
-              <el-tag type="danger" effect="dark">核心功能</el-tag>
+
             </div>
           </template>
 
@@ -31,9 +31,9 @@
           </div>
 
           <el-alert
-            title="赛季切换警告"
-            type="error"
-            description="此操作不可逆！切换后，系统将自动执行：1. 归档当前赛季所有数据为'历史荣誉'；2. 清零所有现役队员的比赛分与刷题分。"
+            title="赛季归档"
+            type="warning"
+            description="切换赛季会保存本赛季的队员 Rating 快照，新赛季继续使用协会官网和协会 OJ 的评分。"
             show-icon
             :closable="false"
             class="warning-alert"
@@ -58,37 +58,50 @@
             <div class="card-header">
               <div class="header-left">
                 <el-icon class="header-icon"><Tools /></el-icon>
-                <span>数据维护 (Maintenance)</span>
+                <span>数据维护</span>
               </div>
             </div>
           </template>
 
           <el-row :gutter="20">
-            <el-col :span="12">
+            <el-col :xs="24" :md="8">
               <div class="tool-item">
                 <div class="tool-icon orange">
                   <el-icon><TrendCharts /></el-icon>
                 </div>
                 <div class="tool-content">
-                  <h4>强制月度结算</h4>
-                  <p>手动触发上个月的积分结算逻辑。</p>
-                  <el-button type="warning" plain size="small" @click="handleForceSettle"
+                  <h4>月度刷题统计</h4>
+                  <p>结算上个月的队员刷题数。</p>
+                  <el-button type="warning" plain size="small" :loading="settling" @click="handleForceSettle"
                     >立即执行</el-button
                   >
                 </div>
               </div>
             </el-col>
-            <el-col :span="12">
+            <el-col :xs="24" :md="8">
               <div class="tool-item">
                 <div class="tool-icon blue">
                   <el-icon><Refresh /></el-icon>
                 </div>
                 <div class="tool-content">
-                  <h4>全量数据重算</h4>
-                  <p>获取刷题总数并且刷新全队比赛Rating和赛季Rating。</p>
-                  <el-button type="primary" plain size="small" @click="handleRecalculate"
-                    >开始重算</el-button
-                  >
+                  <h4>全队刷题数</h4>
+                  <p>更新队员在各 OJ 的刷题总量。</p>
+                  <el-button type="primary" plain size="small" :loading="refreshingSolved" @click="refreshSolved">
+                    刷新刷题数
+                  </el-button>
+                </div>
+              </div>
+            </el-col>
+            <el-col :xs="24" :md="8">
+              <div class="tool-item">
+                <div class="tool-icon blue"><el-icon><Refresh /></el-icon></div>
+                <div class="tool-content">
+                  <h4>全队 Rating</h4>
+                  <p>同步协会官网和协会 OJ 的评分，各占综合 Rating 的 50%。</p>
+                  <el-button type="primary" plain size="small" :loading="syncingRatings" @click="handleRecalculate">
+                    同步 Rating
+                  </el-button>
+                  <p v-if="syncResult" role="status">{{ syncResult }}</p>
                 </div>
               </div>
             </el-col>
@@ -269,7 +282,7 @@ const handleSwitchSeason = async () => {
     // 第一重确认：普通弹窗
     await ElMessageBox.confirm(
       `即将结束赛季【${currentSeason.value}】并开启新赛季【${targetSeason}】。\n\n` +
-        `⚠️ 这将归档所有历史数据并清零所有现役队员积分，确定继续吗？`,
+        '当前赛季的队员 Rating 将保存为历史快照。确定继续吗？',
       '赛季换届确认 (1/2)',
       { confirmButtonText: '继续', cancelButtonText: '取消', type: 'warning' },
     )
@@ -303,24 +316,53 @@ const handleSwitchSeason = async () => {
 }
 
 // --- 数据维护逻辑 ---
+const settling = ref(false)
+const refreshingSolved = ref(false)
+const syncingRatings = ref(false)
+const syncResult = ref('')
+
 const handleForceSettle = async () => {
+  if (settling.value) return
   try {
-    await ElMessageBox.confirm('确定要强制执行上月结算吗？', '提示')
-    forceSettleApi()
-    ElMessage.success('结算指令已发送')
-  } catch (e) {
-    ElMessage.info(`取消: ${e}`)
+    await ElMessageBox.confirm('确定结算上个月的刷题数吗？', '月度刷题统计')
+    settling.value = true
+    const { count } = await forceSettleApi()
+    ElMessage.success(`已完成 ${count} 名队员的月度刷题统计。`)
+  } catch {
+    // The request client displays API errors; dismissing the dialog needs no message.
+  } finally {
+    settling.value = false
+  }
+}
+
+const refreshSolved = async () => {
+  if (refreshingSolved.value) return
+  try {
+    await ElMessageBox.confirm('刷新全队刷题数可能需要几分钟，确定继续吗？', '刷新刷题数')
+    refreshingSolved.value = true
+    const result = await refreshAllMembersApi()
+    ElMessage.info(`刷题数刷新完成，成功 ${result.successCount} 人，失败 ${result.failCount} 人。`)
+  } catch {
+    // API errors are displayed by the request client.
+  } finally {
+    refreshingSolved.value = false
   }
 }
 
 const handleRecalculate = async () => {
+  if (syncingRatings.value) return
+  syncingRatings.value = true
+  syncResult.value = ''
   try {
-    await ElMessageBox.confirm('这将重新爬取所有人的题目并重算 Rating, 耗时较长。', '提示')
-    await refreshAllMembersApi()
-    await recalculateRatingsApi()
-    ElMessage.success('任务已在后台启动')
-  } catch (e) {
-    ElMessage.info(`取消: ${e}`)
+    const { total, count, failed, skipped } = await recalculateRatingsApi()
+    const notes = [`共 ${total} 人，同步成功 ${count} 人。`]
+    if (failed) notes.push(`${failed} 人的来源暂不可用，有同账号历史评分的沿用上次结果。`)
+    if (skipped) notes.push(`${skipped} 人的账号或评分在同步期间发生变化，下次同步时重试。`)
+    syncResult.value = notes.join('')
+  } catch {
+    // API errors are displayed by the request client.
+  } finally {
+    syncingRatings.value = false
   }
 }
 

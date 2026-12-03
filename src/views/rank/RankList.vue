@@ -3,12 +3,13 @@
     <div class="banner-card">
       <div class="banner-content">
         <div class="title-section">
-          <h1 class="main-title">🏆 赛季排行榜</h1>
-          <p class="sub-title">XCPC 集训队 {{ currentSeason }} 赛季积分总览</p>
+          <h1 class="main-title">队员 Rating 排行榜</h1>
+          <p v-if="onlyLegacy" class="sub-title">{{ viewedSeason }} 赛季按当时规则归档，展示历史总分。</p>
+          <p v-else class="sub-title">综合 Rating = 协会官网 Rating × 50% + 协会 OJ Rating × 50%。缺少的来源分按 0 计入。</p>
         </div>
 
         <div class="filter-section">
-          <span class="season-label">选择赛季：</span>
+          <span class="season-label">选择赛季</span>
           <el-select
             v-model="selectedSeason"
             placeholder="切换赛季"
@@ -30,6 +31,7 @@
     <el-card shadow="never" class="table-card">
       <el-table
         :data="processedData"
+        v-loading="loading"
         style="width: 100%"
         size="large"
         :row-class-name="tableRowClassName"
@@ -102,39 +104,29 @@
           </template>
         </el-table-column>
 
-        <el-table-column prop="total" label="总 Rating" width="160" align="center">
+        <el-table-column
+          prop="total"
+          :label="onlyLegacy ? '历史总分' : hasLegacy ? '赛季总分' : '综合 Rating'"
+          min-width="140"
+          align="center"
+        >
           <template #default="{ row }">
-            <span class="total-score" :class="row.isRetired ? 'retired-score' : ''">{{
-              row.total
-            }}</span>
+            <span class="total-score">{{ row.total }}</span>
+            <span v-if="hasLegacy && !onlyLegacy && row.ratingRule === 'legacy'" class="source-note">旧规则</span>
           </template>
         </el-table-column>
-
-        <el-table-column prop="contest" label="比赛分" width="140" align="center" sortable>
-          <template #default="{ row }">
-            <span class="score-item contest">{{ row.contest }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="刷题分 (系数)" width="180" align="center">
-          <template #default="{ row }">
-            <div class="practice-cell">
-              <span class="score-item practice">{{ row.practice }}</span>
-              <el-tooltip v-if="isCurrentView" content="当前活跃系数" placement="top">
-                <el-tag size="small" :type="getCoefColor(row.coefficient)" class="coef-tag" round>
-                  ×{{ row.coefficient }}
-                </el-tag>
-              </el-tooltip>
-            </div>
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="legacy" label="历史继承" width="120" align="center">
-          <template #default="{ row }">
-            <span class="score-item legacy" v-if="row.legacy > 0">+{{ row.legacy }}</span>
-            <span v-else class="score-zero">-</span>
-          </template>
-        </el-table-column>
+        <template v-if="!onlyLegacy">
+          <el-table-column prop="website" label="协会官网 Rating" min-width="150" align="center" sortable>
+            <template #default="{ row }">
+              {{ row.ratingRule === 'legacy' ? '—' : (row.website ?? '暂无评分') }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="cwnuoj" label="协会 OJ Rating" min-width="150" align="center" sortable>
+            <template #default="{ row }">
+              {{ row.ratingRule === 'legacy' ? '—' : (row.cwnuoj ?? '暂无评分') }}
+            </template>
+          </el-table-column>
+        </template>
       </el-table>
     </el-card>
   </div>
@@ -148,7 +140,6 @@ import { Trophy } from '@element-plus/icons-vue'
 
 // 扩展类型定义
 interface ExtendedRankItem extends RankItem {
-  status: string // 后端返回
   realRank: number // 前端计算
   isRetired: boolean // 辅助判断
 }
@@ -157,37 +148,19 @@ const selectedSeason = ref('')
 const activeSeason = ref('')
 const seasonList = ref<string[]>([])
 const rawData = ref<RankItem[]>([]) // 存储原始数据
-const isCurrentView = ref(true)
+const viewedSeason = ref('')
+const loading = ref(false)
+let requestId = 0
+const hasLegacy = computed(() => rawData.value.some((row) => row.ratingRule === 'legacy'))
+const onlyLegacy = computed(() => hasLegacy.value && rawData.value.every((row) => row.ratingRule === 'legacy'))
 
-const currentSeason = computed(() => selectedSeason.value || activeSeason.value)
-
-// 🔴 核心逻辑：计算真实排名
-const processedData = computed(() => {
-  let currentRank = 1
-
-  return rawData.value.map((item: any) => {
-    // 假设后端返回状态为 'Retired' 表示退役
+const processedData = computed<ExtendedRankItem[]>(() => {
+  let currentRank = 0
+  return rawData.value.map((item) => {
     const isRetired = item.status === 'Retired'
-    let rank = 0
-
-    if (!isRetired) {
-      rank = currentRank
-      currentRank++ // 只有现役才消耗排名名额
-    }
-
-    return {
-      ...item,
-      isRetired,
-      realRank: rank,
-    } as ExtendedRankItem
+    return { ...item, isRetired, realRank: isRetired ? 0 : ++currentRank }
   })
 })
-
-const getCoefColor = (val: number) => {
-  if (val >= 1.0) return 'success'
-  if (val >= 0.8) return 'warning'
-  return 'danger'
-}
 
 const formatTrainingTeam = (team?: string) => {
   if (team === 'First') return '一队'
@@ -211,17 +184,20 @@ const tableRowClassName = ({ row }: { row: ExtendedRankItem }) => {
 }
 
 const fetchData = async () => {
+  const request = ++requestId
+  loading.value = true
   try {
-    const seasonToQuery = selectedSeason.value === activeSeason.value ? '' : selectedSeason.value
-    const res = await getLeaderboardApi(seasonToQuery)
-
+    const res = await getLeaderboardApi(selectedSeason.value || undefined)
+    if (request !== requestId) return
     selectedSeason.value = res.season
-    if (!activeSeason.value) activeSeason.value = res.season
+    viewedSeason.value = res.season
+    if (res.isCurrent) activeSeason.value = res.season
     seasonList.value = res.seasons
-    rawData.value = res.list // 🔴 存入 rawData，触发 computed
-    isCurrentView.value = res.isCurrent
-  } catch (error) {
-    console.error(error)
+    rawData.value = res.list
+  } catch {
+    if (request === requestId) selectedSeason.value = viewedSeason.value
+  } finally {
+    if (request === requestId) loading.value = false
   }
 }
 
@@ -348,29 +324,10 @@ onMounted(() => {
     font-family: 'Roboto', sans-serif;
   }
 
-  .score-item {
-    font-weight: 600;
-    font-size: 15px;
-    &.contest {
-      color: #409eff;
-    }
-    &.practice {
-      color: #e6a23c;
-    }
-    &.legacy {
-      color: #909399;
-    }
-  }
-
-  .score-zero {
-    color: #c48b10;
-  }
-
-  .practice-cell {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
+  .source-note {
+    display: block;
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
   }
 }
 

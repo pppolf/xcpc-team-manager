@@ -6,11 +6,11 @@ export interface RankItem {
   college: string
   role: string
   trainingTeam?: string
+  status: string
   total: number
-  contest: number
-  practice: number
-  legacy: number
-  coefficient: number
+  website: number | null
+  cwnuoj: number | null
+  ratingRule: 'external' | 'legacy'
 }
 
 // 定义响应结构

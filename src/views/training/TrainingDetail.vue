@@ -20,7 +20,12 @@
         <el-button v-if="userStore.isAdmin" :icon="Edit" @click="editorRef?.open(info)"
           >编辑训练</el-button
         >
-        <el-button v-if="isRemotePlatform" type="primary" :loading="syncing" @click="handleRefresh">
+        <el-button
+          v-if="isRemotePlatform && userStore.isAdmin"
+          type="primary"
+          :loading="syncing"
+          @click="handleRefresh"
+        >
           <el-icon><Refresh /></el-icon> 同步 {{ platformName }}
         </el-button>
 
@@ -55,6 +60,12 @@
         >二队达标：{{ info.targetCountSecond ?? info.targetCount }}</el-tag
       >
       <span class="target-tip">每位队员会按当前所属队伍计算达标状态。</span>
+      <span v-if="isRemotePlatform" class="target-tip">
+        数据同步截止时间（北京时间）{{ info.autoSyncDeadline || '未设置' }}
+      </span>
+      <span v-if="info.lastSyncedAt" class="target-tip">
+        最近同步（北京时间）{{ new Date(info.lastSyncedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) }}
+      </span>
     </el-card>
 
     <el-card v-if="info.problemSetters?.length" shadow="never" class="setter-card mt-4">
@@ -71,9 +82,6 @@
         无效的队员会单独标记。</template
       >
       <a :href="info.cwnuojContestUrl" target="_blank" rel="noopener noreferrer">查看原比赛</a>
-      <span v-if="info.lastSyncedAt">
-        · 最近同步：{{ new Date(info.lastSyncedAt).toLocaleString('zh-CN') }}</span
-      >
     </el-alert>
 
     <el-card shadow="never" class="mt-4" v-if="isRemotePlatform">
@@ -91,9 +99,6 @@
           同一比赛多次 VP 时，刷新会采用最新的已结束记录。
         </p>
         <a :href="info.vpContestUrl" target="_blank" rel="noopener noreferrer">查看原站比赛</a>
-        <span v-if="info.lastSyncedAt">
-          · 最近同步：{{ new Date(info.lastSyncedAt).toLocaleString('zh-CN') }}</span
-        >
       </el-alert>
       <el-alert
         v-if="info.platform === 'VP_SYSTEM' && info.vpFrozen"
@@ -124,9 +129,6 @@
         </p>
         <a :href="info.associationBoardUrl" target="_blank" rel="noopener noreferrer"
           >查看官网外榜</a
-        >
-        <span v-if="info.lastSyncedAt">
-          · 最近同步：{{ new Date(info.lastSyncedAt).toLocaleString('zh-CN') }}</span
         >
       </el-alert>
       <el-alert
@@ -374,24 +376,33 @@
       </el-table>
     </el-card>
 
-    <el-dialog v-model="importDialogVisible" title="导入成绩" width="600px">
-      <div class="mb-4 text-gray-500 text-sm">
-        <p>请直接从 Excel 复制两列或三列数据粘贴到下方：</p>
-        <p class="code-box">姓名 [Tab] 过题数 [Tab] 学号(可选)</p>
-        <p>示例：</p>
-        <pre class="bg-gray-100 p-2 rounded">
-张三	5	2021001
-李四	3
-王五	8	2021003</pre
-        >
-        <p class="text-orange-500 mt-2">
-          注意：系统会自动匹配所有在役队员，未在名单中的在役队员过题数将记为 0。
-        </p>
+    <el-dialog
+      v-model="importDialogVisible"
+      title="导入训练成绩"
+      width="min(540px, 92vw)"
+      destroy-on-close
+      :show-close="!importing"
+      :close-on-click-modal="!importing"
+      :close-on-press-escape="!importing"
+      @close="clearImport"
+    >
+      <div class="score-import">
+        <p>下载 Excel 模板，保留前两行的表头和填写说明，从第 3 行开始每人填写一条成绩。</p>
+        <el-button :icon="Download" :loading="downloadingTemplate" @click="downloadTemplate">
+          下载成绩模板
+        </el-button>
+        <label for="score-workbook">上传填写好的模板（.xlsx，最大 5 MB）</label>
+        <input id="score-workbook" type="file" accept=".xlsx" :disabled="importing" @change="selectWorkbook" />
+        <p v-if="checkingFile" role="status">正在核对成绩和队员名单…</p>
+        <el-alert v-if="uploadError" :title="uploadError" type="error" :closable="false" />
+        <el-alert v-if="preview" type="warning" :closable="false" show-icon>
+          <template #title>已匹配 {{ preview.matched }} 名队员，确认后将替换本场成绩。</template>
+          <p>表外 {{ preview.omitted }} 名在役队员的原始过题数将记为 0。出题人仍按完成全部题目计分。</p>
+        </el-alert>
       </div>
-      <el-input v-model="importContent" type="textarea" :rows="10" placeholder="请在此粘贴..." />
       <template #footer>
-        <el-button @click="importDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleImport" :loading="importing">确认导入</el-button>
+        <el-button @click="importDialogVisible = false" :disabled="importing">取消</el-button>
+        <el-button type="primary" @click="handleImport" :disabled="!preview" :loading="importing">确认导入</el-button>
       </template>
     </el-dialog>
     <TrainingEditor ref="editorRef" @success="loadData" />
@@ -406,10 +417,15 @@ import {
   refreshTrainingApi,
   deleteTrainingApi,
   type Training,
+  type TrainingImportPreview,
+  getTrainingImportTemplateApi,
+  previewTrainingImportApi,
   importTrainingDataApi,
+  isTrainingSyncPlatform,
 } from '@/api/training'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh, Upload, Edit, Link } from '@element-plus/icons-vue'
+import { Download, Refresh, Upload, Edit, Link } from '@element-plus/icons-vue'
+import { downloadBlob } from '@/utils/download'
 import { useUserStore } from '@/stores/user'
 import TrainingEditor from './TrainingEditor.vue'
 
@@ -435,12 +451,14 @@ const info = ref<Training>({
   ranklist: [],
 })
 const importDialogVisible = ref(false)
-const importContent = ref('')
+const workbookFile = ref<File | null>(null)
+const preview = ref<TrainingImportPreview | null>(null)
+const uploadError = ref('')
+const downloadingTemplate = ref(false)
+const checkingFile = ref(false)
 const importing = ref(false)
 
-const isRemotePlatform = computed(() =>
-  ['VJUDGE', 'NOWCODER', 'CWNUOJ', 'ASSOCIATION_BOARD', 'VP_SYSTEM'].includes(info.value.platform),
-)
+const isRemotePlatform = computed(() => isTrainingSyncPlatform(info.value.platform))
 const platformName = computed(() =>
   info.value.platform === 'VP_SYSTEM'
     ? 'VP System 历史'
@@ -493,18 +511,60 @@ const handleDelete = () => {
   })
 }
 
+const clearImport = () => {
+  workbookFile.value = null
+  preview.value = null
+  uploadError.value = ''
+  checkingFile.value = false
+}
+
+const downloadTemplate = async () => {
+  downloadingTemplate.value = true
+  try {
+    downloadBlob(await getTrainingImportTemplateApi(id), '训练成绩导入模板.xlsx')
+  } catch {
+    uploadError.value = '模板下载失败，请重新下载'
+  } finally {
+    downloadingTemplate.value = false
+  }
+}
+
+const selectWorkbook = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  clearImport()
+  if (!file) return
+  if (!/\.xlsx$/i.test(file.name) || file.size > 5 * 1024 * 1024) {
+    input.value = ''
+    uploadError.value = '请选择 5 MB 以内的 .xlsx 模板文件'
+    return
+  }
+  workbookFile.value = file
+  checkingFile.value = true
+  try {
+    const result = await previewTrainingImportApi(id, file)
+    if (workbookFile.value === file) preview.value = result
+  } catch (error: any) {
+    if (workbookFile.value === file) {
+      input.value = ''
+      uploadError.value = error.response?.data?.message || error.message || '成绩校验失败'
+    }
+  } finally {
+    if (workbookFile.value === file) checkingFile.value = false
+  }
+}
+
 const handleImport = async () => {
-  if (!importContent.value) return ElMessage.warning('内容不能为空')
+  if (!workbookFile.value || !preview.value || importing.value) return
 
   importing.value = true
   try {
-    const res = await importTrainingDataApi(id, importContent.value)
+    const res = await importTrainingDataApi(id, workbookFile.value)
     info.value = res
     ElMessage.success('导入成功')
     importDialogVisible.value = false
-    importContent.value = ''
-  } catch (e: any) {
-    console.error(e)
+  } catch (error: any) {
+    uploadError.value = error.response?.data?.message || error.message || '成绩导入失败'
   } finally {
     importing.value = false
   }
@@ -671,14 +731,14 @@ onMounted(loadData)
 .text-gray {
   color: #909399;
 }
-.code-box {
-  background: #f4f4f5;
-  padding: 4px 8px;
-  border-radius: 4px;
-  font-family: monospace;
-  margin: 5px 0;
-  display: inline-block;
-  color: #e6a23c;
+.score-import {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+.score-import label {
+  margin-top: 8px;
+  font-weight: 600;
 }
 
 @media (max-width: 768px) {

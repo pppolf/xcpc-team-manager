@@ -53,9 +53,6 @@
                     : '未绑定'
                 }}
               </el-descriptions-item>
-              <el-descriptions-item label="学校 OJ 用户 ID">
-                {{ userInfo.ojInfo.cwnuoj || '未绑定' }}
-              </el-descriptions-item>
               <el-descriptions-item label="系统角色">
                 <el-tag size="small" :type="getRoleType(userInfo.role)" effect="light" round>
                   {{ formatRole(userInfo.role) }}
@@ -85,6 +82,8 @@
                 <el-tag size="small" type="danger" effect="dark" v-else>⭐ 已退役</el-tag>
               </el-descriptions-item>
             </el-descriptions>
+
+            <div v-if="userInfo.role !== 'Teacher'" class="mt-4"><MemberRating :user="userInfo" /></div>
 
             <el-descriptions title="档案资料" :column="1" border class="custom-descriptions mt-4">
               <el-descriptions-item label="真实姓名">
@@ -120,31 +119,75 @@
               </el-descriptions-item>
             </el-descriptions>
 
-            <el-descriptions title="OJ 绑定" :column="1" border class="custom-descriptions mt-4">
+            <el-descriptions title="OJ 账号绑定" :column="1" border class="custom-descriptions mt-4">
               <el-descriptions-item label="CodeForces">
-                {{ userInfo.ojInfo.cf || '未绑定' }}
+                {{ userInfo.ojInfo?.cf || '未绑定' }}
               </el-descriptions-item>
 
               <el-descriptions-item label="AtCoder">
-                {{ userInfo.ojInfo.at || '未绑定' }}
+                {{ userInfo.ojInfo?.at || '未绑定' }}
               </el-descriptions-item>
 
               <el-descriptions-item label="牛客">
-                {{ userInfo.ojInfo.nc || '未绑定' }}
+                {{ userInfo.ojInfo?.nc || '未绑定' }}
               </el-descriptions-item>
 
               <el-descriptions-item label="洛谷">
-                {{ userInfo.ojInfo.lg || '未绑定' }}
+                {{ userInfo.ojInfo?.lg || '未绑定' }}
               </el-descriptions-item>
 
-              <el-descriptions-item label="学校OJ">
-                {{ userInfo.ojInfo.cwnuoj || '未绑定' }}
+              <el-descriptions-item label="学校 OJ">
+                {{ userInfo.ojInfo?.cwnuoj || '未绑定' }}
               </el-descriptions-item>
-
-              <el-descriptions-item label="vjudge">
-                {{ userInfo.ojInfo.vjudge || '未绑定' }}
+              <el-descriptions-item label="VJudge">
+                <form class="vjudge-form" @submit.prevent="saveVjudge">
+                  <el-input
+                    v-model="vjudgeDraft"
+                    aria-label="VJudge 用户名"
+                    placeholder="VJudge 用户名"
+                    :maxlength="128"
+                    :disabled="ojAction === 'vjudge'"
+                    clearable
+                  />
+                  <el-button
+                    native-type="submit"
+                    type="primary"
+                    :disabled="!canSaveVjudge || Boolean(ojAction)"
+                    :loading="ojAction === 'vjudge'"
+                  >
+                    保存
+                  </el-button>
+                </form>
               </el-descriptions-item>
             </el-descriptions>
+
+            <div class="oj-sync">
+              <p>在协会官网个人主页的「编辑资料 → 账号绑定」维护其他 OJ 账号，管理系统每天自动同步。</p>
+              <p v-if="websiteProfileUrl">
+                上次同步 {{ formatTime(userInfo.associationOjSyncedAt || undefined) || '尚未同步' }}
+              </p>
+              <p v-else>请先使用协会官网账号登录管理系统。</p>
+              <div class="oj-actions">
+                <el-link
+                  type="primary"
+                  :href="websiteProfileUrl || websiteBase"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  前往协会官网设置
+                </el-link>
+                <el-button
+                  type="primary"
+                  plain
+                  size="small"
+                  :disabled="!websiteProfileUrl || Boolean(ojAction)"
+                  :loading="ojAction === 'sync'"
+                  @click="syncOjBindings"
+                >
+                  同步官网绑定
+                </el-button>
+              </div>
+            </div>
 
             <div class="footer-tip">
               <el-icon><InfoFilled /></el-icon>
@@ -165,20 +208,59 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { Plus, Loading, InfoFilled } from '@element-plus/icons-vue' // 引入图标
 import { ElMessage, type UploadRequestOptions, type UploadProps } from 'element-plus'
 import { useUserStore } from '@/stores/user'
-import { uploadAvatarApi } from '@/api/index'
+import { saveMyVjudgeApi, syncMyOjBindingsApi, uploadAvatarApi } from '@/api/index'
 import type { User } from '@/types/user'
 import AssociationHonors from '@/components/AssociationHonors.vue'
-import { formatDate } from '@/utils/helps'
+import MemberRating from '@/components/MemberRating.vue'
+import { formatDate, formatTime } from '@/utils/helps'
 
 const userStore = useUserStore()
 const loading = ref(false)
 
 // 方便模板读取用户信息
 const userInfo = computed(() => userStore.userInfo || ({} as User))
+const websiteBase = 'https://www.cwnupaa.com'
+const websiteProfileUrl = computed(() => {
+  const identity = userInfo.value.associationIdentity
+  return identity?.userId && identity.studentId === userInfo.value.studentId
+    ? `${websiteBase}/profile/${encodeURIComponent(identity.userId)}`
+    : ''
+})
+const ojAction = ref<'sync' | 'vjudge' | null>(null)
+const savedVjudge = computed(() => userInfo.value.ojInfo?.vjudge || '')
+const vjudgeDraft = ref('')
+watch(savedVjudge, (vjudge) => (vjudgeDraft.value = vjudge), { immediate: true })
+const canSaveVjudge = computed(
+  () => Boolean(userStore.userInfo) && vjudgeDraft.value.trim() !== savedVjudge.value,
+)
+
+const updateOjBindings = async (action: 'sync' | 'vjudge') => {
+  if (ojAction.value) return
+  ojAction.value = action
+  try {
+    const bindings = await (action === 'sync'
+      ? syncMyOjBindingsApi()
+      : saveMyVjudgeApi(vjudgeDraft.value.trim()))
+    if (userStore.userInfo) userStore.setUser({ ...userStore.userInfo, ...bindings })
+    ElMessage.success(action === 'sync' ? '官网 OJ 绑定已同步' : 'VJudge 用户名已保存')
+  } catch {
+    // API errors are displayed by the shared client.
+  } finally {
+    ojAction.value = null
+  }
+}
+
+const syncOjBindings = () => {
+  if (websiteProfileUrl.value) void updateOjBindings('sync')
+}
+const saveVjudge = () => {
+  if (canSaveVjudge.value) void updateOjBindings('vjudge')
+}
+
 // 计算头像地址
 const avatarUrl = computed(() => {
   const url = userStore.userInfo?.avatar
@@ -247,7 +329,7 @@ const handleUpload = async (options: UploadRequestOptions) => {
   try {
     const updatedUser = await uploadAvatarApi(options.file)
     ElMessage.success('头像修改成功')
-    userStore.setUser(updatedUser)
+    if (userStore.userInfo) userStore.setUser({ ...userStore.userInfo, avatar: updatedUser.avatar })
   } catch (error) {
     console.error(error)
   } finally {
@@ -420,6 +502,29 @@ const handleUpload = async (options: UploadRequestOptions) => {
 .mono-text {
   font-family: 'Roboto Mono', monospace;
   letter-spacing: 0.5px;
+}
+
+.oj-sync {
+  margin-top: 12px;
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+
+  p {
+    margin: 0 0 6px;
+  }
+}
+
+.oj-actions,
+.vjudge-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.vjudge-form .el-input {
+  flex: 1 1 110px;
+  width: auto;
 }
 
 .footer-tip {

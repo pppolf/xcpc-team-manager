@@ -1,11 +1,11 @@
 <template>
   <div class="training-list-container">
     <el-card shadow="never">
-      <div class="header mb-4 flex justify-between">
+      <div class="training-header mb-4">
         <h2>🏋️ 训练中心</h2>
-        <el-button type="primary" icon="Plus" v-show="userStore.isAdmin" @click="handleCreate"
-          >新建训练</el-button
-        >
+        <el-button v-if="userStore.isAdmin" type="primary" icon="Plus" @click="handleCreate">
+          新建训练
+        </el-button>
       </div>
 
       <el-form class="training-filter" label-position="top" @submit.prevent="loadData">
@@ -99,6 +99,12 @@
               <el-tag size="small" type="info" effect="plain">{{
                 item.termName ? `计分学期：${item.termName}` : '未归属计分学期'
               }}</el-tag>
+              <el-tag
+                class="training-status"
+                :type="passedTrainingIds.has(item._id) ? 'success' : 'danger'"
+              >
+                {{ passedTrainingIds.has(item._id) ? '已达标' : '未达标' }}
+              </el-tag>
             </div>
 
             <div class="meta">
@@ -107,6 +113,25 @@
                 一队: {{ item.targetCountFirst ?? item.targetCount }} / 二队:
                 {{ item.targetCountSecond ?? item.targetCount }}
               </span>
+            </div>
+
+            <div class="sync-deadline">
+              <div>
+                <span class="sync-deadline-label">数据同步截止时间（北京时间）</span>
+                <div v-if="isTrainingSyncPlatform(item.platform)">
+                  {{ item.autoSyncDeadline || '未设置' }}
+                </div>
+                <div v-else>仅手动导入</div>
+              </div>
+              <el-button
+                v-if="userStore.isAdmin && isTrainingSyncPlatform(item.platform)"
+                type="primary"
+                link
+                :aria-label="`设置${item.title}的自动同步截止时间`"
+                @click.stop="openSyncSettings(item)"
+              >
+                设置
+              </el-button>
             </div>
 
             <div class="progress-box">
@@ -136,13 +161,48 @@
       </el-row>
     </el-card>
 
+    <el-dialog
+      v-if="userStore.isAdmin"
+      v-model="syncSettingsVisible"
+      title="训练自动同步设置"
+      width="min(460px, 90vw)"
+      :close-on-click-modal="!savingSyncSettings"
+    >
+      <p class="sync-settings-title">{{ syncTrainingTitle }}</p>
+      <el-form label-position="top" @submit.prevent="saveSyncSettings">
+        <el-form-item label="自动同步截止时间（北京时间）">
+          <el-date-picker
+            v-model="syncDeadline"
+            type="datetime"
+            value-format="YYYY-MM-DD HH:mm:ss"
+            placeholder="请选择日期和时间"
+            :disabled="savingSyncSettings"
+          />
+        </el-form-item>
+        <p class="filter-tip">
+          每天刷题数据同步结束后，系统会在截止前自动更新本场成绩。到达截止时间后由管理员手动同步，清空并保存可关闭本场自动同步。
+        </p>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="savingSyncSettings" @click="syncSettingsVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingSyncSettings" @click="saveSyncSettings">
+          保存
+        </el-button>
+      </template>
+    </el-dialog>
+
     <TrainingEditor ref="editorRef" @success="loadData" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
-import { getTrainingListApi, type Training } from '@/api/training'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
+import {
+  getTrainingListApi,
+  isTrainingSyncPlatform,
+  updateTrainingSyncSettingsApi,
+  type Training,
+} from '@/api/training'
 import { formatTime } from '@/utils/helps'
 import TrainingEditor from './TrainingEditor.vue'
 import { useUserStore } from '@/stores/user'
@@ -151,8 +211,49 @@ import { ElMessage } from 'element-plus'
 import { getTermsApi, type TrainingTerm } from '@/api/terms'
 
 const userStore = useUserStore()
-const editorRef = ref()
 const list = ref<Training[]>([])
+const syncSettingsVisible = ref(false)
+const syncDeadline = ref<string | null>(null)
+const syncTrainingId = ref('')
+const syncTrainingTitle = ref('')
+const savingSyncSettings = ref(false)
+
+const openSyncSettings = (training: Training) => {
+  if (savingSyncSettings.value) return
+  syncTrainingId.value = training._id
+  syncTrainingTitle.value = training.title
+  syncDeadline.value = training.autoSyncDeadline ?? null
+  syncSettingsVisible.value = true
+}
+
+const saveSyncSettings = async () => {
+  const id = syncTrainingId.value
+  if (!id || savingSyncSettings.value) return
+  savingSyncSettings.value = true
+  try {
+    const { deadline } = await updateTrainingSyncSettingsApi(id, syncDeadline.value || null)
+    const training = list.value.find((item) => item._id === id)
+    if (training) training.autoSyncDeadline = deadline
+    ElMessage.success('自动同步设置已保存')
+    syncSettingsVisible.value = false
+  } catch {
+    // The API client displays the error. Keep the draft for retry.
+  } finally {
+    savingSyncSettings.value = false
+  }
+}
+
+const editorRef = ref()
+const passedTrainingIds = computed(() => {
+  const userId = userStore.userInfo?._id
+  return new Set(
+    list.value
+      .filter((training) =>
+        userId && training.ranklist?.some((row) => row.userId === userId && row.isPassed === true),
+      )
+      .map((training) => training._id),
+  )
+})
 const trainingType = ref<Training['type'] | ''>('')
 const termId = ref('')
 const terms = ref<TrainingTerm[]>([])
@@ -239,6 +340,13 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.training-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
 .mb-4 {
   margin-bottom: 16px;
 }
@@ -268,7 +376,41 @@ onUnmounted(() => {
   justify-content: flex-end;
 }
 .training-term {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 12px;
+}
+.training-status {
+  font-weight: 600;
+}
+.training-status.el-tag--success {
+  --el-tag-text-color: #166534;
+}
+.training-status.el-tag--danger {
+  --el-tag-text-color: #b91c1c;
+}
+.sync-deadline {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.sync-deadline-label {
+  color: #586474;
+  font-size: 12px;
+}
+.sync-settings-title {
+  margin: 0 0 16px;
+  color: #303133;
+  font-weight: 600;
 }
 @media (max-width: 1100px) {
   .training-filter {
@@ -288,12 +430,6 @@ onUnmounted(() => {
 .card-header {
   gap: 8px;
   flex-wrap: wrap;
-}
-.flex {
-  display: flex;
-}
-.justify-between {
-  justify-content: space-between;
 }
 .training-card {
   cursor: pointer;

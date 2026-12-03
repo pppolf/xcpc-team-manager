@@ -1,6 +1,14 @@
 // src/api/index.ts
 import http from '@/utils/http'
-import type { ActiveMemberExportRow, Status, TrainingTeam, User, UserParams } from '@/types/user'
+import type {
+  ActiveMemberExportRow,
+  MemberWriteData,
+  OjInfo,
+  Status,
+  TrainingTeam,
+  User,
+  UserParams,
+} from '@/types/user'
 import type { CrawlerBatchResult, PageResult, ContestsParam, RefreshTarget } from '@/types/api' // 引入刚才定义的类型
 import type { LeaderboardResponse } from '@/types/rating'
 
@@ -27,12 +35,12 @@ export const systemLoginApi = (username: string, password: string) =>
 export const sendLoginCodeApi = (email: string) => http.post<void>('/users/send-code', { email })
 
 // 3. 新增成员
-export const addMemberApi = (user: User) => {
+export const addMemberApi = (user: MemberWriteData) => {
   return http.post<void>('/users', user)
 }
 
 // 4. 批量导入
-export const batchAddMembersApi = (users: User[]) => {
+export const batchAddMembersApi = (users: MemberWriteData[]) => {
   return http.post<void>('/users/batch', users)
 }
 
@@ -42,7 +50,7 @@ export const deleteMemberApi = (studentId: string) => {
 }
 
 // 6. 更新成员
-export const updateMemberApi = (id: string, user: Partial<User>) => {
+export const updateMemberApi = (id: string, user: Partial<MemberWriteData>) => {
   return http.put<User>(`/users/${id}`, user)
 }
 
@@ -75,6 +83,17 @@ export const exportActiveMembersApi = () => {
 export const getUserProfileApi = () => {
   return http.get<User>('/users/profile')
 }
+
+interface OjBindingsResult {
+  ojInfo: OjInfo
+  associationOjSyncedAt: string | null
+}
+
+export const syncMyOjBindingsApi = () =>
+  http.post<OjBindingsResult>('/users/oj-bindings/sync')
+
+export const saveMyVjudgeApi = (vjudge: string) =>
+  http.put<OjBindingsResult>('/users/oj-bindings/vjudge', { vjudge })
 
 export const getUserDetailApi = (id: string) => {
   return http.get<User>(`/users/${id}`)
@@ -125,9 +144,9 @@ export const refreshUserSolvedApi = (userId: string) => {
   )
 }
 
-// 获取刷题总数并且刷新全队比赛Rating和赛季Rating
+// 刷新全队刷题数
 export const refreshAllMembersApi = () => {
-  return http.post<CrawlerBatchResult>('/crawler/refresh-all', {}) // 设置 2分钟超时
+  return http.post<CrawlerBatchResult>('/crawler/refresh-all', {}, { timeout: 0 })
 }
 
 // 获取刷新目标列表

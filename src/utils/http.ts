@@ -57,6 +57,12 @@ service.interceptors.response.use(
       return Promise.reject(new CanceledError('登录状态已改变，忽略旧请求'))
     // 这里的 response.data 就是后端返回的 JSON: { success, code, message, data }
     const res = response.data
+    if (response.config.responseType === 'blob' && res instanceof Blob) {
+      if (!res.type.includes('json') && !res.type.startsWith('text/html')) return res
+      const message = '下载失败，请刷新后重试'
+      ElMessage.error(message)
+      return Promise.reject(new Error(message))
+    }
 
     // 判断业务状态码 (假设 code === 200 为成功)
     if (res.code === 200 || res.success) {
@@ -103,6 +109,16 @@ service.interceptors.response.use(
 const http = {
   get<T>(url: string, params?: object): Promise<T> {
     return service.get(url, { params })
+  },
+
+  getBlob(url: string): Promise<Blob> {
+    return service.get(url, { responseType: 'blob' })
+  },
+
+  postWorkbook<T>(url: string, file: File): Promise<T> {
+    const form = new FormData()
+    form.append('file', file)
+    return service.post(url, form, { headers: { 'Content-Type': 'multipart/form-data' } })
   },
 
   post<T>(url: string, data?: object, timeout?: object): Promise<T> {
